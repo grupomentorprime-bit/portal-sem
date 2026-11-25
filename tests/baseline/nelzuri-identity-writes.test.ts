@@ -50,6 +50,7 @@ describe("corte B — Growth OS no escribe identidad", () => {
     assert.match(sessions, /readNelzuriAuthority/);
     assert.match(sessions, /authority === "nelzuri"/);
     const cookie = sessions.slice(sessions.indexOf("export async function setSessionCookie"));
-    assert.doesNotMatch(cookie, /SESSION_SECRET|createHmac|jwt/);
+    assert.match(cookie, /sealSessionId/);
+    assert.match(sessions, /openSessionCookie/);
   });
 });

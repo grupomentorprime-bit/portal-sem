@@ -233,8 +233,10 @@ describe("OT-GROWTH-AUTH-HARDENING-001 — ROPC residual / invitaciones", () => 
 describe("OT-GROWTH-AUTH-HARDENING-001 — sesión opaca preservada", () => {
   it("callback sigue creando sesión opaca (no JWT de app)", () => {
     const cb = readSrc("src/app/api/identity/auth/keycloak/callback/route.ts");
-    assert.match(cb, /createSession/);
-    assert.match(cb, /setSessionCookie/);
+    const opener = readSrc("src/lib/identity/central-login.ts");
+    assert.match(cb, /openCentralSession/);
+    assert.match(opener, /createSession/);
+    assert.match(opener, /setSessionCookie/);
     assert.doesNotMatch(cb, /jwt|JWT|sign\(/);
   });
 });

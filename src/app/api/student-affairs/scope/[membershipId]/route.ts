@@ -3,11 +3,7 @@ import { requireAuth } from "@/core/identity";
 import { writeAudit } from "@/lib/identity/audit";
 import { resolveEffectiveRoleCodes } from "@/lib/identity/membership-role-codes";
 import { findMembershipById, updateMembershipStudentAffairsScope } from "@/lib/identity/memberships";
-import {
-  ensureTenantRoles,
-  findRolesByIds,
-  getCallerRoleCode,
-} from "@/lib/identity/roles";
+import { findRolesByIds, getCallerRoleCode } from "@/lib/identity/roles";
 import {
   assertCanManageMember,
   auditIamDenied,
@@ -45,7 +41,6 @@ export async function PATCH(request: Request, context: RouteContext) {
     const callerRoleCode = ctx.membership
       ? await getCallerRoleCode(ctx.tenantId, ctx.membership.roleIds)
       : null;
-    await ensureTenantRoles(ctx.tenantId);
     const memberRoles = await findRolesByIds(ctx.tenantId, membership.roleIds);
     const targetCode = getTargetRoleCode(memberRoles);
     const targetUser = await findUserById(membership.userId);
@@ -80,7 +75,6 @@ export async function PATCH(request: Request, context: RouteContext) {
       );
     }
 
-    await ensureTenantRoles(ctx.tenantId);
     const updated = await updateMembershipStudentAffairsScope(membershipId, scope);
     if (!updated) {
       return NextResponse.json({ ok: false, error: "No se pudo guardar el alcance." }, { status: 500 });

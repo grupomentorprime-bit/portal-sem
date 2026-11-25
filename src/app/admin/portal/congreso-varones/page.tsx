@@ -2,8 +2,6 @@ import { CongressOpsPanel } from "@/components/admin/congress/CongressOpsPanel";
 import { isCongressVaronesPlace } from "@/core/congress/place";
 import { getSessionActiveTenantId } from "@/core/identity";
 import { getOperationalSiteConfig } from "@/lib/cms/config";
-import { resolvePermissionsForMembership } from "@/lib/identity/permission-resolver";
-import { ensureTenantRoles } from "@/lib/identity/roles";
 import { loadSessionContext } from "@/lib/identity/sessions";
 import { CONGRESS_VARONES_HOME_PATH } from "@/lib/admin/nav-access";
 import { redirect } from "next/navigation";
@@ -25,8 +23,7 @@ export default async function CongresoVaronesOpsPage() {
     redirect(`/login?next=${encodeURIComponent(CONGRESS_VARONES_HOME_PATH)}`);
   }
 
-  await ensureTenantRoles(tenantId);
-  const permissions = await resolvePermissionsForMembership(tenantId, session.membership);
+  const permissions = session.source === "nelzuri" ? session.permissions : [];
   const canOperateCongress = permissions.some(
     (p) => p === "congress.view" || p === "congress.operate"
   );

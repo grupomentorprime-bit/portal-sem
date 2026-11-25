@@ -7,7 +7,7 @@ import { findMembership, grantMembershipUnitAccess } from "@/lib/identity/member
 import { isCentralUnitAdmin } from "@/core/units/access";
 import { findOrgUnit } from "@/core/units/repository";
 import { getDatabase } from "@/lib/mongodb";
-import { ensureTenantRoles, findRoleByCode, findRoleByName, findRolesByIds, getCallerRoleCode, getRoleCode } from "@/lib/identity/roles";
+import { findRoleByCode, findRoleByName, findRolesByIds, getCallerRoleCode, getRoleCode } from "@/lib/identity/roles";
 import { writeAudit } from "@/lib/identity/audit";
 import { findUserByEmail } from "@/lib/identity/users";
 import { assertCanAssignRole, auditIamDenied } from "@/lib/identity/iam-guard";
@@ -130,7 +130,6 @@ export async function POST(request: Request) {
       // Suspended/archived: permitir reinvitación; accept reutilizará la membership (D3).
     }
 
-    await ensureTenantRoles(ctx.tenantId);
     const roleCode = body.roleCode ? resolveRoleCode(body.roleCode) : null;
     const requestedRoleId = body.roleId?.trim();
     const role = requestedRoleId
@@ -211,6 +210,7 @@ export async function POST(request: Request) {
       email: normalizedEmail,
       displayName: normalizeFullName(displayName),
       roleIds: [role._id],
+      roleCode: newRoleCode ?? undefined,
       invitedBy: ctx.user._id,
       authorizedApps,
       ...(inviteUnitId

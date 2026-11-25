@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { SESSION_COOKIE } from "@/core/identity/auth/config";
+import { openSessionCookie, unsignedSessionCookieMode } from "@/lib/identity/session-cookie";
 import { applyPrivateNoStoreHeader, buildContentSecurityPolicy } from "@/core/security/http-headers";
 import { isPlatformOriginHost, resolveRequestHost } from "@/core/tenant/hosts";
 import { publicRedirectUrl } from "@/core/identity/auth/public-origin";
@@ -99,7 +100,11 @@ export function proxy(request: NextRequest) {
     return redirect(loginUrl);
   }
 
-  const sessionId = request.cookies.get(SESSION_COOKIE)?.value;
+  const sessionId = openSessionCookie(
+    request.cookies.get(SESSION_COOKIE)?.value,
+    process.env.SESSION_SECRET?.trim() ?? "",
+    unsignedSessionCookieMode()
+  );
   if (!sessionId) {
     const loginUrl = publicRedirectUrl(request, "/login");
     loginUrl.searchParams.set("next", pathname);

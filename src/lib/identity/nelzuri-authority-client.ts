@@ -31,3 +31,26 @@ export async function readNelzuriAuthority(userId: string): Promise<NelzuriAutho
   const body = await response.json().catch(() => null);
   return parseNelzuriAuthority(body);
 }
+
+/** Misma lectura que `readNelzuriAuthority`, partiendo del correo que autenticó Keycloak. */
+export async function readNelzuriAuthorityByEmail(email: string): Promise<NelzuriAuthority | null> {
+  const origin = nelzuriOrigin();
+  const secret = readConnectSecret();
+  const id = email.trim().toLowerCase();
+  if (!origin || !secret || !id.includes("@")) return null;
+
+  const response = await fetch(`${origin}/api/connect/resolve`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${secret}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ email: id }),
+    cache: "no-store",
+    signal: AbortSignal.timeout(8_000),
+  }).catch(() => null);
+  if (!response?.ok) return null;
+
+  const body = await response.json().catch(() => null);
+  return parseNelzuriAuthority(body);
+}

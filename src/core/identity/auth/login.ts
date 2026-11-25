@@ -1,19 +1,9 @@
 import "server-only";
 
-import { hashPassword, verifyPassword } from "@/core/identity/auth/crypto";
-import {
-  createSession,
-  getRequestMeta,
-  setSessionCookie,
-} from "@/lib/identity/sessions";
-import {
-  createUser,
-  findUserByEmail,
-  getEmailCredential,
-  updateUserLastLogin,
-} from "@/lib/identity/users";
-import { createMembership } from "@/lib/identity/memberships";
-import { ensureTenantRoles, getSuperAdminRole } from "@/lib/identity/roles";
+import { verifyPassword } from "@/core/identity/auth/crypto";
+import { getRequestMeta } from "@/lib/identity/sessions";
+import { openCentralSession } from "@/lib/identity/central-login";
+import { findUserByEmail, getEmailCredential } from "@/lib/identity/users";
 import { writeAudit } from "@/lib/identity/audit";
 import type { IdentityUser } from "@/types/identity";
 
@@ -42,105 +32,55 @@ export async function loginWithEmail(input: {
   }
 
   const preferred = input.preferredTenantId?.trim() || null;
-
-  const { resolveActiveTenantForUser } = await import("@/lib/identity/active-space");
-  const resolved = await resolveActiveTenantForUser(user._id, preferred);
-  const activeTenantId = resolved.activeTenantId ?? "";
-
   const meta = await getRequestMeta();
-  const session = await createSession({
-    userId: user._id,
-    tenantId: activeTenantId,
+  const opened = await openCentralSession({
+    email: user.email,
+    preferredTenantId: preferred,
     ip: meta.ip,
     userAgent: meta.userAgent,
   });
+  if (!opened.ok) {
+    return { ok: false, error: "Credenciales inválidas." };
+  }
 
-  await setSessionCookie(session._id);
-  await updateUserLastLogin(user._id);
   await writeAudit({
-    tenantId: activeTenantId || preferred || "none",
-    userId: user._id,
+    tenantId: opened.activeTenantId || preferred || "none",
+    userId: opened.userId,
     action: "auth.login",
     entity: "session",
-    entityId: session._id,
+    entityId: opened.sessionId,
   });
 
-  if (activeTenantId) {
+  if (opened.activeTenantId) {
     const { publish } = await import("@/core/events/publisher");
     await publish({
       type: "UserLoggedIn",
-      tenantId: activeTenantId,
+      tenantId: opened.activeTenantId,
       entityType: "user",
-      entityId: user._id,
-      userId: user._id,
-      payload: { email: user.email, sessionId: session._id },
+      entityId: opened.userId,
+      userId: opened.userId,
+      payload: { email: opened.email, sessionId: opened.sessionId },
     }).catch(console.error);
   }
 
-  return { ok: true, user, activeTenantId: resolved.activeTenantId };
+  return {
+    ok: true,
+    user: { ...user, _id: opened.userId, displayName: opened.displayName, status: "active" },
+    activeTenantId: opened.activeTenantId,
+  };
 }
 
-export async function registerWithEmail(input: {
+export async function registerWithEmail(_input: {
   email: string;
   password: string;
   displayName: string;
   tenantId: string;
   roleIds?: string[];
 }): Promise<{ ok: true; user: IdentityUser } | { ok: false; error: string }> {
-  const existing = await findUserByEmail(input.email);
-  if (existing) {
-    return { ok: false, error: "El email ya está registrado." };
-  }
-
-  if (input.password.length < 8) {
-    return { ok: false, error: "La contraseña debe tener al menos 8 caracteres." };
-  }
-
-  await ensureTenantRoles(input.tenantId);
-  const passwordHash = await hashPassword(input.password);
-  const user = await createUser({
-    email: input.email,
-    displayName: input.displayName,
-    passwordHash,
-  });
-
-  const superAdminRole = await getSuperAdminRole(input.tenantId);
-  const roleIds = input.roleIds ?? (superAdminRole ? [superAdminRole._id] : []);
-
-  await createMembership({
-    tenantId: input.tenantId,
-    userId: user._id,
-    roleIds,
-  });
-
-  const meta = await getRequestMeta();
-  const session = await createSession({
-    userId: user._id,
-    tenantId: input.tenantId,
-    ip: meta.ip,
-    userAgent: meta.userAgent,
-  });
-
-  await setSessionCookie(session._id);
-  await writeAudit({
-    tenantId: input.tenantId,
-    userId: user._id,
-    action: "user.register",
-    entity: "user",
-    entityId: user._id,
-  });
-
-  const { publish } = await import("@/core/events/publisher");
-  await publish({
-    type: "UserRegistered",
-    tenantId: input.tenantId,
-    entityType: "user",
-    entityId: user._id,
-    userId: user._id,
-    payload: { email: user.email, displayName: user.displayName },
-  }).catch(console.error);
-
-  return { ok: true, user };
+  return {
+    ok: false,
+    error: "El registro local está cerrado. La cuenta se crea en NELZURI.",
+  };
 }
 
 export async function logoutCurrentSession(): Promise<void> {

@@ -22,6 +22,7 @@ export async function createInvitation(input: {
   email: string;
   displayName: string;
   roleIds: string[];
+  roleCode?: string;
   invitedBy: string;
   unitAccess?: UnitAccess;
   expiresInMinutes?: number;
@@ -47,6 +48,7 @@ export async function createInvitation(input: {
     email,
     displayName,
     roleIds: input.roleIds,
+    ...(input.roleCode ? { roleCode: input.roleCode } : {}),
     ...(input.authorizedApps ? { authorizedApps: input.authorizedApps } : {}),
     ...(input.unitAccess ? { unitAccess: input.unitAccess } : {}),
     token: generateToken(24),

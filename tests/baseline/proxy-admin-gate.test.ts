@@ -3,6 +3,13 @@ import { describe, it } from "node:test";
 import { NextRequest } from "next/server";
 import { proxy } from "../../src/proxy";
 import { SESSION_COOKIE } from "../../src/core/identity/auth/config";
+import { sealSessionId } from "../../src/lib/identity/session-cookie";
+
+process.env.SESSION_SECRET = "synthetic-session-secret-corte-c";
+
+function sessionCookie(id = "sess-test"): string {
+  return `${SESSION_COOKIE}=${sealSessionId(id, process.env.SESSION_SECRET!)}`;
+}
 
 function makeRequest(
   path: string,
@@ -36,7 +43,7 @@ describe("OT-GROWTH-TEST-001 — gate admin sin sesión", () => {
   });
 
   it("permite /admin con cookie ah_session presente", () => {
-    const res = proxy(makeRequest("/admin/pages", `${SESSION_COOKIE}=sess-test`));
+    const res = proxy(makeRequest("/admin/pages", sessionCookie()));
     assert.equal(res.status, 200);
   });
 
@@ -48,7 +55,7 @@ describe("OT-GROWTH-TEST-001 — gate admin sin sesión", () => {
   });
 
   it("permite /escritorio con cookie de sesión", () => {
-    const res = proxy(makeRequest("/escritorio", `${SESSION_COOKIE}=sess-test`));
+    const res = proxy(makeRequest("/escritorio", sessionCookie()));
     assert.equal(res.status, 200);
   });
 
@@ -107,7 +114,7 @@ describe("Host de plataforma — entrada Growth OS", () => {
       const programas = proxy(makeRequest("/programas", undefined, platformOrigin));
       assert.equal(programas.status, 307);
       assert.equal(new URL(programas.headers.get("location")!).pathname, "/");
-      const desk = proxy(makeRequest("/escritorio", `${SESSION_COOKIE}=sess-test`, platformOrigin));
+      const desk = proxy(makeRequest("/escritorio", sessionCookie(), platformOrigin));
       assert.equal(desk.status, 200);
     });
   });

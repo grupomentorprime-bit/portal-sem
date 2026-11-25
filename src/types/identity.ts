@@ -157,6 +157,8 @@ export interface IdentityInvitation {
   email: string;
   displayName: string;
   roleIds: string[];
+  /** Código que NELZURI autoriza al aceptar. Las invitaciones antiguas solo traen `roleIds`. */
+  roleCode?: string;
   /** Llaves a copiar en la membresía al aceptar (solo dentro del techo). */
   authorizedApps?: Array<"growth-os" | "cumple" | "aprende-hoy" | "rrhh">;
   /** Si viene, al aceptar se autoriza ese alcance. Ausente = membresía del Espacio completo. */

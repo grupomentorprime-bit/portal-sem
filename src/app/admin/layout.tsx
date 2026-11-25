@@ -122,21 +122,7 @@ export default async function AdminLayout({
   const tenant = session?.session.tenantId?.trim() || config?.institution.tenant || "default";
   const tenantId = session?.session.tenantId?.trim() || tenant;
   const permissions =
-    session?.membership && fromNelzuri
-      ? session.permissions
-      : session?.membership
-        ? await (async () => {
-            const { ensureTenantRoles } = await import("@/lib/identity/roles");
-            const { resolvePermissionsForMembership } = await import(
-              "@/lib/identity/permission-resolver"
-            );
-            await ensureTenantRoles(session.session.tenantId);
-            return resolvePermissionsForMembership(
-              session.session.tenantId,
-              session.membership!
-            );
-          })()
-        : [];
+    session?.source === "nelzuri" && session.membership ? session.permissions : [];
 
   const congressUnitIds =
     session?.membership?.unitAccess?.mode === "units"

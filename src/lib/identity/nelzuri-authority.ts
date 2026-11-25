@@ -155,6 +155,44 @@ export function readsLocalIdentity(session: { authority?: string | null }): bool
   return session.authority !== "nelzuri";
 }
 
+/**
+ * Sesión sin marca. No usa la copia local.
+ * Si NELZURI no puede confirmar a la persona, hay que volver a entrar.
+ * Si la confirma, los permisos son los de esta respuesta, no los que la copia todavía tenga.
+ */
+export function decideUnmarkedSession(input: {
+  userId: string;
+  sessionTenantId: string;
+  authority: NelzuriAuthority | null;
+}):
+  | { action: "reauthenticate"; reason: "unverified" | "inactive" | "unknown_user" }
+  | { action: "authorize"; view: Extract<NelzuriSessionView, { ok: true }> } {
+  if (!input.authority) return { action: "reauthenticate", reason: "unverified" };
+  const view = materializeNelzuriSession(input);
+  if (!view.ok) return { action: "reauthenticate", reason: view.reason };
+  return { action: "authorize", view };
+}
+
+/**
+ * Login que ya autenticó a la persona y pide a NELZURI el id y el Espacio.
+ * No escribe la copia local. Sin confirmación no hay sesión.
+ */
+export function planCentralSession(input: {
+  authority: NelzuriAuthority | null;
+  preferredTenantId?: string | null;
+}):
+  | { ok: true; userId: string; tenantId: string; authority: "nelzuri" }
+  | { ok: false; reason: "unverified" | "inactive" | "unknown_user" } {
+  if (!input.authority) return { ok: false, reason: "unverified" };
+  const view = materializeNelzuriSession({
+    userId: input.authority.user.id,
+    sessionTenantId: input.preferredTenantId?.trim() || "",
+    authority: input.authority,
+  });
+  if (!view.ok) return { ok: false, reason: view.reason };
+  return { ok: true, userId: view.user.id, tenantId: view.tenantId, authority: "nelzuri" };
+}
+
 /** El canje solo crea sesión si NELZURI confirma persona activa y membresía en ese Espacio. */
 export function planGrowthOsSession(input: {
   exchangeOk: boolean;

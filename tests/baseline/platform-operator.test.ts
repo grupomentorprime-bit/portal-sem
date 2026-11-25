@@ -8,6 +8,7 @@ import { join, relative, resolve } from "node:path";
 import { NextRequest } from "next/server";
 import { proxy } from "../../src/proxy";
 import { SESSION_COOKIE } from "../../src/core/identity/auth/config";
+import { sealSessionId } from "../../src/lib/identity/session-cookie";
 import { ROLE_CODES } from "../../src/core/identity/roles/codes";
 import {
   PLATFORM_ROLES,
@@ -247,7 +248,13 @@ describe("OT-GROWTH-PROD-005 — superficie y guard", () => {
       PLATFORM_ADMIN_HOME
     );
 
-    const allowed = proxy(makeRequest(PLATFORM_ADMIN_HOME, `${SESSION_COOKIE}=sess-test`));
+    process.env.SESSION_SECRET = process.env.SESSION_SECRET || "synthetic-session-secret-corte-c";
+    const allowed = proxy(
+      makeRequest(
+        PLATFORM_ADMIN_HOME,
+        `${SESSION_COOKIE}=${sealSessionId("sess-test", process.env.SESSION_SECRET)}`
+      )
+    );
     assert.equal(allowed.status, 200);
 
     const publicOk = proxy(makeRequest("/"));

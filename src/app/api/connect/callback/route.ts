@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { isSecureCookieFromHeaders, SESSION_COOKIE } from "@/core/identity/auth/config";
+import { getSessionSecret, isSecureCookieFromHeaders, SESSION_COOKIE } from "@/core/identity/auth/config";
+import { sealSessionId } from "@/lib/identity/session-cookie";
 import { publicOriginFromHost } from "@/core/tenant/hosts";
 import { allowedCumpleBase, deskOriginFromEnv } from "@/lib/connect/desk";
 import {
@@ -110,7 +111,7 @@ async function openGrowthOs(request: Request, requestOrigin: string): Promise<Ne
     authority: plan.authority,
   });
   const response = NextResponse.redirect(`${self}/admin`, 303);
-  response.cookies.set(SESSION_COOKIE, session._id, {
+  response.cookies.set(SESSION_COOKIE, sealSessionId(session._id, getSessionSecret()), {
     httpOnly: true,
     secure: isSecureCookieFromHeaders(request.headers),
     sameSite: "lax",
@@ -185,7 +186,7 @@ export async function POST(request: Request) {
     const response = NextResponse.redirect(landing, 303);
     response.cookies.set(
       SESSION_COOKIE,
-      session._id,
+      sealSessionId(session._id, getSessionSecret()),
       productSessionCookieOptions(isSecureCookieFromHeaders(request.headers))
     );
     response.headers.set("Cache-Control", "no-store");

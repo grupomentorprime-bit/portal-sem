@@ -86,7 +86,7 @@ describe("OT-GROWTH-SAAS-005 — contratos de código", () => {
 
     const login = readSrc("src/core/identity/auth/login.ts");
     assert.match(login, /preferredTenantId/);
-    assert.match(login, /resolveActiveTenantForUser/);
+    assert.match(login, /openCentralSession/);
 
     const guard = readSrc("src/core/security/tenant-guard.ts");
     assert.match(guard, /loadSessionContext/);
