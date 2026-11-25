@@ -20,12 +20,14 @@ import { resolveRequestHost } from "@/core/tenant";
 import { resolvePublicOriginForTenant } from "@/lib/portal/public-origin";
 import { hasPlatformOperatorCapability } from "@/core/identity/platform/capability";
 import { decideAdminEntry } from "@/lib/admin/capability-boundary";
+import { nelzuriEscritorioUrl, portalDeskRedirect } from "@/lib/nelzuri-app";
 import { hasAppKey } from "@/lib/desktop/app-access";
 import { specializedForDesk } from "@/lib/desktop/specialized";
 import { readSpaceContract } from "@/lib/desktop/store";
 import { listAvailableSpacesForUser } from "@/lib/identity/active-space";
 import { activeDepartmentName } from "@/lib/identity/place-context";
 import { findRolesByIds, getRoleCode } from "@/lib/identity/roles";
+import { asContractedApps } from "@/lib/identity/nelzuri-authority";
 import { loadSessionContext } from "@/lib/identity/sessions";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
@@ -68,10 +70,21 @@ export default async function AdminLayout({
 
   let roleLabel = "Colaborador";
   let roleCodes: string[] = [];
-  const spaces = session ? await listAvailableSpacesForUser(session.user._id) : [];
+  const fromNelzuri = session?.source === "nelzuri";
+  const spaces = fromNelzuri
+    ? (session?.spaces ?? [])
+    : session
+      ? await listAvailableSpacesForUser(session.user._id)
+      : [];
   const activeSpace = spaces.find((s) => s.tenantId === session?.session.tenantId);
 
-  if (session?.membership) {
+  if (session?.membership && fromNelzuri) {
+    roleCodes = session.roleCodes;
+    roleLabel = getInstitutionalRoleLabel(
+      roleCodes[0] || session.roleNames[0] || "Colaborador",
+      session.roleNames[0]
+    );
+  } else if (session?.membership) {
     const roles = await findRolesByIds(session.session.tenantId, session.membership.roleIds);
     if (roles[0]) {
       const code = getRoleCode(roles[0]);
@@ -108,19 +121,22 @@ export default async function AdminLayout({
     : brandingBase;
   const tenant = session?.session.tenantId?.trim() || config?.institution.tenant || "default";
   const tenantId = session?.session.tenantId?.trim() || tenant;
-  const permissions = session?.membership
-    ? await (async () => {
-        const { ensureTenantRoles } = await import("@/lib/identity/roles");
-        const { resolvePermissionsForMembership } = await import(
-          "@/lib/identity/permission-resolver"
-        );
-        await ensureTenantRoles(session.session.tenantId);
-        return resolvePermissionsForMembership(
-          session.session.tenantId,
-          session.membership!
-        );
-      })()
-    : [];
+  const permissions =
+    session?.membership && fromNelzuri
+      ? session.permissions
+      : session?.membership
+        ? await (async () => {
+            const { ensureTenantRoles } = await import("@/lib/identity/roles");
+            const { resolvePermissionsForMembership } = await import(
+              "@/lib/identity/permission-resolver"
+            );
+            await ensureTenantRoles(session.session.tenantId);
+            return resolvePermissionsForMembership(
+              session.session.tenantId,
+              session.membership!
+            );
+          })()
+        : [];
 
   const congressUnitIds =
     session?.membership?.unitAccess?.mode === "units"
@@ -179,7 +195,13 @@ export default async function AdminLayout({
   let openedSpecialized: string[] = [];
   if (session?.membership && hasSpace && !isLoginRoute && !isNoSpaceRoute) {
     const activeTenantId = session.session.tenantId.trim();
-    const contract = await readSpaceContract(activeTenantId);
+    const contract = fromNelzuri
+      ? {
+          contracted: asContractedApps(session.contractedApps),
+          aprendeHoyEntryUrl: null,
+          spaceType: null,
+        }
+      : await readSpaceContract(activeTenantId);
     growthOs = hasAppKey("growth-os", {
       contracted: contract.contracted,
       authorizedApps: session.membership.authorizedApps ?? null,
@@ -207,7 +229,7 @@ export default async function AdminLayout({
     !isNoSpaceRoute &&
     !isUnitScopedAdminPathAllowed(pathname, enabledAppIds)
   ) {
-    redirect(growthOs ? "/admin" : "/escritorio");
+    redirect(growthOs ? "/admin" : portalDeskRedirect());
   }
 
   const publicOrigin = hasSpace
@@ -260,6 +282,7 @@ export default async function AdminLayout({
         enabledAppIds={enabledAppIds}
         showCongressVarones={showCongressVarones}
         shellScope={{ growthOs, opened: openedSpecialized }}
+        escritorioHref={nelzuriEscritorioUrl()}
       >
         {children}
       </AdminShell>

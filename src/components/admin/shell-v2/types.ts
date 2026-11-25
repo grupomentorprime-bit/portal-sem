@@ -22,6 +22,7 @@ export interface AdminShellV2Context {
   showCongressVarones?: boolean;
   /** Llave de Growth OS y capacidades institucionales ya abiertas. */
   shellScope?: { growthOs: boolean; opened: readonly string[] } | null;
+  escritorioHref?: string | null;
 }
 
 export interface ModuleHeaderProps {

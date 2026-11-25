@@ -1,0 +1,255 @@
+import { pickActiveTenantId } from "@/core/identity/spaces/pick-active-tenant";
+import { MENTOR_APPS, type MentorAppId } from "@/nelzuri/catalog/manifests";
+import { hasAppKey } from "@/nelzuri/contracts/authorization";
+
+const PERSON_STATUSES = ["active", "suspended", "pending"] as const;
+const CONNECT_APPS = ["growth-os", "cumple", "aprende-hoy", "rrhh"] as const;
+const PLATFORM_ROLES = ["platform_owner", "platform_operator"] as const;
+
+export type NelzuriPersonStatus = (typeof PERSON_STATUSES)[number];
+export type NelzuriConnectApp = (typeof CONNECT_APPS)[number];
+export type NelzuriPlatformRole = (typeof PLATFORM_ROLES)[number];
+
+export interface NelzuriAuthorityMembership {
+  id: string;
+  tenantId: string;
+  tenantName: string;
+  status: "active";
+  roleIds: string[];
+  roleCodes: string[];
+  roleNames: string[];
+  authorizedApps: NelzuriConnectApp[] | null;
+  permissionIds: string[];
+  contractedApps: string[];
+  joinedAt: string;
+}
+
+export interface NelzuriAuthority {
+  user: {
+    id: string;
+    email: string;
+    displayName: string;
+    status: NelzuriPersonStatus;
+    platformRoles?: NelzuriPlatformRole[];
+  };
+  memberships: NelzuriAuthorityMembership[];
+}
+
+export type GrowthOsSessionPlan =
+  | { ok: true; userId: string; tenantId: string; authority: "nelzuri" }
+  | { ok: false; reason: "exchange" | "unknown_user" | "inactive" | "no_membership" };
+
+export type NelzuriSessionView =
+  | { ok: false; reason: "unknown_user" | "inactive" }
+  | {
+      ok: true;
+      recovered: boolean;
+      tenantId: string;
+      user: NelzuriAuthority["user"];
+      membership: NelzuriAuthorityMembership | null;
+      permissions: string[];
+      roleCodes: string[];
+      roleNames: string[];
+      spaces: Array<{ tenantId: string; name: string }>;
+      contractedApps: string[];
+    };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function stringList(value: unknown): string[] | null {
+  if (!Array.isArray(value)) return null;
+  if (value.some((item) => typeof item !== "string")) return null;
+  return value;
+}
+
+function isPersonStatus(value: string): value is NelzuriPersonStatus {
+  return (PERSON_STATUSES as readonly string[]).includes(value);
+}
+
+function isConnectApp(value: string): value is NelzuriConnectApp {
+  return (CONNECT_APPS as readonly string[]).includes(value);
+}
+
+function isPlatformRole(value: string): value is NelzuriPlatformRole {
+  return (PLATFORM_ROLES as readonly string[]).includes(value);
+}
+
+function parseMembership(value: unknown): NelzuriAuthorityMembership | null {
+  if (!isRecord(value) || value.status !== "active") return null;
+  if (typeof value.id !== "string" || !value.id.trim()) return null;
+  if (typeof value.tenantId !== "string" || !value.tenantId.trim()) return null;
+  if (typeof value.tenantName !== "string") return null;
+  if (typeof value.joinedAt !== "string" || !value.joinedAt.trim()) return null;
+  const roleIds = stringList(value.roleIds);
+  const roleCodes = stringList(value.roleCodes);
+  const roleNames = stringList(value.roleNames);
+  const permissionIds = stringList(value.permissionIds);
+  const contractedApps = stringList(value.contractedApps);
+  if (!roleIds || !roleCodes || !roleNames || !permissionIds || !contractedApps) return null;
+
+  let authorizedApps: NelzuriConnectApp[] | null = null;
+  if (value.authorizedApps != null) {
+    const apps = stringList(value.authorizedApps);
+    if (!apps || apps.some((id) => !isConnectApp(id))) return null;
+    authorizedApps = apps.filter(isConnectApp);
+  }
+
+  return {
+    id: value.id,
+    tenantId: value.tenantId,
+    tenantName: value.tenantName,
+    status: "active",
+    roleIds,
+    roleCodes,
+    roleNames,
+    authorizedApps,
+    permissionIds,
+    contractedApps,
+    joinedAt: value.joinedAt,
+  };
+}
+
+/** Cuerpo de POST /api/connect/authority. Un campo inválido anula la respuesta. */
+export function parseNelzuriAuthority(value: unknown): NelzuriAuthority | null {
+  if (!isRecord(value) || value.ok !== true || !isRecord(value.user)) return null;
+  const user = value.user;
+  if (typeof user.id !== "string" || !user.id.trim()) return null;
+  if (typeof user.email !== "string" || !user.email.trim()) return null;
+  if (typeof user.displayName !== "string") return null;
+  if (typeof user.status !== "string" || !isPersonStatus(user.status)) return null;
+  if (!Array.isArray(value.memberships)) return null;
+
+  const memberships: NelzuriAuthorityMembership[] = [];
+  for (const item of value.memberships) {
+    const membership = parseMembership(item);
+    if (!membership) return null;
+    memberships.push(membership);
+  }
+
+  let platformRoles: NelzuriPlatformRole[] | undefined;
+  if (user.platformRoles != null) {
+    const roles = stringList(user.platformRoles);
+    if (!roles || roles.some((role) => !isPlatformRole(role))) return null;
+    platformRoles = roles.filter(isPlatformRole);
+  }
+
+  return {
+    user: {
+      id: user.id,
+      email: user.email,
+      displayName: user.displayName,
+      status: user.status,
+      ...(platformRoles ? { platformRoles } : {}),
+    },
+    memberships,
+  };
+}
+
+/**
+ * Sesión anterior a este corte: no trae marca y sigue leyendo la copia local.
+ * La cookie no cambia.
+ */
+export function readsLocalIdentity(session: { authority?: string | null }): boolean {
+  return session.authority !== "nelzuri";
+}
+
+/** El canje solo crea sesión si NELZURI confirma persona activa y membresía en ese Espacio. */
+export function planGrowthOsSession(input: {
+  exchangeOk: boolean;
+  appId?: string;
+  userId?: string;
+  tenantId?: string;
+  authority: NelzuriAuthority | null;
+}): GrowthOsSessionPlan {
+  const userId = input.userId?.trim() ?? "";
+  const tenantId = input.tenantId?.trim() ?? "";
+  if (!input.exchangeOk || input.appId !== "growth-os" || !userId || !tenantId) {
+    return { ok: false, reason: "exchange" };
+  }
+  if (!input.authority || input.authority.user.id !== userId) {
+    return { ok: false, reason: "unknown_user" };
+  }
+  if (input.authority.user.status !== "active") {
+    return { ok: false, reason: "inactive" };
+  }
+  const member = input.authority.memberships.some((item) => item.tenantId === tenantId);
+  if (!member) return { ok: false, reason: "no_membership" };
+  return { ok: true, userId, tenantId, authority: "nelzuri" };
+}
+
+function activeMemberships(
+  memberships: readonly NelzuriAuthorityMembership[]
+): NelzuriAuthorityMembership[] {
+  return memberships.filter((item) => item.status === "active");
+}
+
+/** Cada lectura elige el Espacio que NELZURI todavía autoriza. */
+export function materializeNelzuriSession(input: {
+  userId: string;
+  sessionTenantId: string;
+  authority: NelzuriAuthority | null;
+}): NelzuriSessionView {
+  const userId = input.userId.trim();
+  if (!input.authority || input.authority.user.id !== userId) {
+    return { ok: false, reason: "unknown_user" };
+  }
+  if (input.authority.user.status !== "active") {
+    return { ok: false, reason: "inactive" };
+  }
+
+  const memberships = activeMemberships(input.authority.memberships);
+  const currentId = input.sessionTenantId.trim();
+  const tenantId = pickActiveTenantId(memberships, currentId) ?? "";
+  const membership = memberships.find((item) => item.tenantId === tenantId) ?? null;
+
+  return {
+    ok: true,
+    recovered: tenantId !== currentId,
+    tenantId,
+    user: input.authority.user,
+    membership,
+    permissions: membership?.permissionIds ?? [],
+    roleCodes: membership?.roleCodes ?? [],
+    roleNames: membership?.roleNames ?? [],
+    spaces: memberships.map((item) => ({ tenantId: item.tenantId, name: item.tenantName })),
+    contractedApps: membership?.contractedApps ?? [],
+  };
+}
+
+export function decideNelzuriSpaceSwitch(input: {
+  requestedTenantId: string;
+  memberships: readonly NelzuriAuthorityMembership[];
+}): { ok: true; tenantId: string } | { ok: false; reason: "no_membership" } {
+  const tenantId = input.requestedTenantId.trim();
+  const allowed = activeMemberships(input.memberships).some((item) => item.tenantId === tenantId);
+  if (!tenantId || !allowed) return { ok: false, reason: "no_membership" };
+  return { ok: true, tenantId };
+}
+
+export function asContractedApps(ids: readonly string[]): MentorAppId[] {
+  return MENTOR_APPS.filter((id) => ids.includes(id));
+}
+
+export function decideNelzuriPermission(input: {
+  permission: string;
+  membership: Pick<
+    NelzuriAuthorityMembership,
+    "permissionIds" | "authorizedApps" | "contractedApps"
+  > | null;
+}): { ok: true } | { ok: false; reason: "no_membership" | "no_key" | "revoked" } {
+  if (!input.membership) return { ok: false, reason: "no_membership" };
+  if (input.permission.startsWith("growth.")) {
+    const authorized = input.membership.authorizedApps;
+    const open = hasAppKey("growth-os", {
+      contracted: asContractedApps(input.membership.contractedApps),
+      authorizedApps: authorized == null ? null : asContractedApps(authorized),
+    });
+    if (!open) return { ok: false, reason: "no_key" };
+  }
+  if (!input.membership.permissionIds.includes(input.permission)) {
+    return { ok: false, reason: "revoked" };
+  }
+  return { ok: true };
+}

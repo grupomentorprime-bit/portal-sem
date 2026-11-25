@@ -6,15 +6,19 @@ import { readConnectAccess } from "@/lib/connect/access";
 import { allowedCumpleBase, deskOriginFromEnv } from "@/lib/connect/desk";
 import {
   escritorioReturnHref,
+  normalizeOrigin,
   productLandingUrl,
   productSessionCookieOptions,
   readCallbackSubmission,
 } from "@/lib/connect/policy";
+import { planGrowthOsSession } from "@/lib/identity/nelzuri-authority";
+import { readNelzuriAuthority } from "@/lib/identity/nelzuri-authority-client";
 import { redeemLaunchCode } from "@/lib/connect/protocol";
 import { readConnectSecret, readPreviousConnectSecret } from "@/lib/connect/secret";
 import { mongoLaunchCodeStore } from "@/lib/connect/store";
 import { createSession } from "@/lib/identity/sessions";
 import { publicInternalError } from "@/core/security/public-error";
+import { nelzuriEscritorioUrl } from "@/lib/nelzuri-app";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +30,7 @@ function destinationFromRequest(request: Request): string {
 
 function backToDesk(requestOrigin: string): NextResponse {
   const response = NextResponse.redirect(
-    escritorioReturnHref(requestOrigin, deskOriginFromEnv()),
+    nelzuriEscritorioUrl() ?? escritorioReturnHref(requestOrigin, deskOriginFromEnv()),
     303
   );
   response.headers.set("Cache-Control", "no-store");
@@ -45,11 +49,91 @@ export async function GET() {
   });
 }
 
+function portalOrigin(): string | null {
+  return normalizeOrigin(process.env.APP_URL) ?? normalizeOrigin(process.env.NEXT_PUBLIC_APP_URL);
+}
+
+function deskOrigin(): string | null {
+  const raw = process.env.NELZURI_APP_URL?.trim() ?? "";
+  if (!/^https?:\/\//.test(raw)) return null;
+  return normalizeOrigin(raw);
+}
+
+/** El escritorio canjea en su base. Growth OS abre la sesión en la suya y entra a /admin. */
+async function openGrowthOs(request: Request, requestOrigin: string): Promise<NextResponse | null> {
+  const desk = deskOrigin();
+  const self = portalOrigin();
+  const issuer = normalizeOrigin(request.headers.get("origin"));
+  if (!desk || !self || issuer !== desk || normalizeOrigin(requestOrigin) !== self) return null;
+
+  const form = await request.formData().catch(() => null);
+  const code = form?.get("code");
+  const transaction = form?.get("transaction");
+  if (typeof code !== "string" || typeof transaction !== "string") return backToDesk(requestOrigin);
+
+  const secret = readConnectSecret();
+  if (!secret) return backToDesk(requestOrigin);
+
+  const exchanged = await fetch(`${desk}/api/connect/exchange`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${secret}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      code,
+      transaction,
+      destinationOrigin: self,
+      issuerOrigin: desk,
+    }),
+    signal: AbortSignal.timeout(8_000),
+  }).catch(() => null);
+  const body = (await exchanged?.json().catch(() => null)) as {
+    ok?: boolean;
+    appId?: string;
+    userId?: string;
+    tenantId?: string;
+  } | null;
+  if (!exchanged?.ok || !body?.ok || !body.userId) {
+    return backToDesk(requestOrigin);
+  }
+
+  const authority = await readNelzuriAuthority(body.userId);
+  const plan = planGrowthOsSession({
+    exchangeOk: true,
+    appId: body.appId,
+    userId: body.userId,
+    tenantId: body.tenantId,
+    authority,
+  });
+  if (!plan.ok) return backToDesk(requestOrigin);
+
+  const session = await createSession({
+    userId: plan.userId,
+    tenantId: plan.tenantId,
+    authority: plan.authority,
+  });
+  const response = NextResponse.redirect(`${self}/admin`, 303);
+  response.cookies.set(SESSION_COOKIE, session._id, {
+    httpOnly: true,
+    secure: isSecureCookieFromHeaders(request.headers),
+    sameSite: "lax",
+    path: "/",
+    maxAge: 60 * 60 * 24 * 30,
+  });
+  response.headers.set("Cache-Control", "no-store");
+  response.headers.set("Referrer-Policy", "no-referrer");
+  return response;
+}
+
 export async function POST(request: Request) {
   const url = new URL(request.url);
   const requestOrigin = destinationFromRequest(request);
   // El navegador no presenta el secreto. Si lo trae, no se usa y no hay sesión.
   if (request.headers.get("authorization")) return backToDesk(requestOrigin);
+
+  const growth = await openGrowthOs(request, requestOrigin);
+  if (growth) return growth;
 
   const form = await request.formData().catch(() => null);
   const bodyCode = form?.get("code");
