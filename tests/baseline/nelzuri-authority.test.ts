@@ -192,4 +192,111 @@ describe("transición de sesiones ya emitidas", () => {
     assert.equal(parsed?.memberships[0]?.authorizedApps, null);
     assert.equal(parsed?.memberships[0]?.permissionIds.includes("growth.home"), true);
   });
+
+  it("una sesión antigua sin marca no pasa al modelo central por esta lectura", () => {
+    assert.equal(readsLocalIdentity({ authority: null }), true);
+    assert.equal(readsLocalIdentity({ authority: "" }), true);
+    assert.equal(readsLocalIdentity({ authority: "nelzuri" }), false);
+  });
+});
+
+describe("autoridad que NELZURI ya cerró", () => {
+  it("no toma un rechazo ni permisos escritos al lado de la membresía", () => {
+    assert.equal(parseNelzuriAuthority({ ok: false, reason: "inactive" }), null);
+    assert.equal(parseNelzuriAuthority({ ok: false, reason: "bad_secret" }), null);
+
+    const parsed = parseNelzuriAuthority({
+      ok: true,
+      user: { ...authority().user, clientGrant: true },
+      permissionIds: ["growth.root"],
+      memberships: authority().memberships,
+    });
+
+    assert.equal(parsed?.user.platformRoles, undefined);
+    assert.equal("clientGrant" in (parsed?.user ?? {}), false);
+    assert.deepEqual(parsed?.memberships[0]?.permissionIds, ["growth.home"]);
+    assert.equal(JSON.stringify(parsed).includes("growth.root"), false);
+  });
+
+  it("anula el cuerpo si una membresía llega revocada o suspendida", () => {
+    for (const status of ["archived", "suspended", "revoked", "invited"]) {
+      assert.equal(
+        parseNelzuriAuthority({
+          ok: true,
+          user: authority().user,
+          memberships: [{ ...authority().memberships[0], status }],
+        }),
+        null
+      );
+    }
+  });
+
+  it("niega la llave vacía y el plan que no incluye Growth OS", () => {
+    const emptyKey = decideNelzuriPermission({
+      permission: "growth.home",
+      membership: { ...authority().memberships[0]!, authorizedApps: [] },
+    });
+    const otherApp = decideNelzuriPermission({
+      permission: "growth.home",
+      membership: {
+        ...authority().memberships[0]!,
+        contractedApps: ["growth-os", "cumple"],
+        authorizedApps: ["cumple"],
+      },
+    });
+    const noPlan = decideNelzuriPermission({
+      permission: "growth.home",
+      membership: {
+        ...authority().memberships[0]!,
+        contractedApps: [],
+        authorizedApps: ["growth-os"],
+      },
+    });
+
+    assert.deepEqual(emptyKey, { ok: false, reason: "no_key" });
+    assert.deepEqual(otherApp, { ok: false, reason: "no_key" });
+    assert.deepEqual(noPlan, { ok: false, reason: "no_key" });
+  });
+
+  it("el circuito sintético solo ve el Espacio de la membresía", () => {
+    const parsed = parseNelzuriAuthority({
+      ok: true,
+      user: authority().user,
+      memberships: authority().memberships,
+    });
+    const plan = planGrowthOsSession({
+      exchangeOk: true,
+      appId: "growth-os",
+      userId: "user-nelzuri",
+      tenantId: "syn-a",
+      authority: parsed,
+    });
+    const view = materializeNelzuriSession({
+      userId: "user-nelzuri",
+      sessionTenantId: "syn-otro",
+      authority: parsed,
+    });
+    const allowed = decideNelzuriPermission({
+      permission: "growth.home",
+      membership: parsed?.memberships[0] ?? null,
+    });
+    const otherSpace = decideNelzuriSpaceSwitch({
+      requestedTenantId: "syn-otro",
+      memberships: parsed?.memberships ?? [],
+    });
+
+    assert.deepEqual(plan, {
+      ok: true,
+      userId: "user-nelzuri",
+      tenantId: "syn-a",
+      authority: "nelzuri",
+    });
+    assert.equal(view.ok, true);
+    if (!view.ok) return;
+    assert.deepEqual(view.spaces, [{ tenantId: "syn-a", name: "Espacio A" }]);
+    assert.equal(view.tenantId, "syn-a");
+    assert.equal(JSON.stringify(view).includes("syn-otro"), false);
+    assert.deepEqual(allowed, { ok: true });
+    assert.deepEqual(otherSpace, { ok: false, reason: "no_membership" });
+  });
 });

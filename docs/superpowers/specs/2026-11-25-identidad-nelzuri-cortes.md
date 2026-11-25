@@ -12,9 +12,19 @@ Corte A de tres. La sesión de Growth OS sigue viviendo en portal-sem. La person
 
 ## Transición de las sesiones que ya existen
 
-Una sesión sin `authority` sigue leyendo persona y membresía en SeminarioIPN. Así no se cierra a quien entró antes de este corte, ni a quien solo existe en la base del portal.
+Hay 71 sesiones ya emitidas. Este corte no las consulta para reescribirlas, no les pone `authority` y no las borra. Una sesión sin `authority` sigue leyendo persona y membresía en SeminarioIPN. La cookie sigue siendo el `_id` del documento. Así no se cierra a quien entró antes de este corte, ni a quien solo existe en la base del portal.
 
-La marca se escribe solo al canjear. No hay migración de documentos viejos.
+Esa lectura local es una segunda autoridad, y es temporal. No es el modelo que permanece.
+
+### Cómo pasan al modelo central
+
+1. El canje nuevo es el único que escribe `authority: "nelzuri"`. Desde ahí, persona, Espacio, membresía, rol, permiso y plan salen solo de `POST /api/connect/authority`.
+2. Las 71 sesiones sin marca siguen en la copia local hasta que la persona vuelva a entrar. No hay migración en lote y A no las invalida.
+3. El corte C firma la cookie. Mientras su ventana siga abierta, el `_id` pelado de esas sesiones abre el mismo documento. C no crea otra sesión para invalidarlas.
+4. Cuando C cierre la ventana, rechaza el `_id` sin firma. El ingreso siguiente canjea otra vez, el canje escribe `authority: "nelzuri"` y esa persona deja de usar la copia local. Ahí se apaga la segunda autoridad.
+5. B no borra la copia local mientras queden sesiones sin marca. Si la borra antes de que C cierre la ventana, esas 71 sesiones mueren.
+
+Ningún corte de esta serie deja las dos autoridades como diseño permanente.
 
 ## Costura para los cortes B y C
 
