@@ -90,7 +90,8 @@ describe("OT-GROWTH-PLATFORM-ADMIN-003 — contrato y frontera", () => {
     const route = readSrc("src/app/api/platform/spaces/route.ts");
     assert.match(route, /export async function POST/);
     assert.match(route, /requirePlatformOperator/);
-    assert.match(route, /createPlatformSpace/);
+    assert.match(route, /writeNelzuriIdentity/);
+    assert.doesNotMatch(route, /createPlatformSpace/);
     assert.doesNotMatch(route, /ensureAdlTenantFoundation|ensureSemTenantFoundation/);
   });
 

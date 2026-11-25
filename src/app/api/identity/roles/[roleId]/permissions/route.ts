@@ -2,12 +2,11 @@ import { NextResponse } from "next/server";
 import { requirePermission } from "@/core/identity";
 import { writeAudit } from "@/lib/identity/audit";
 import {
-  ensureTenantRoles,
   getCallerRoleCode,
   getRoleCode,
   listRolesByTenant,
-  updateRolePermissionMap,
 } from "@/lib/identity/roles";
+import { writeNelzuriIdentity } from "@/lib/identity/nelzuri-identity-client";
 import {
   resolvePermissionDetailsForMembership,
   resolveRolePermissionMap,
@@ -88,15 +87,14 @@ export async function PATCH(request: Request, context: RouteContext) {
       return NextResponse.json({ ok: false, error: "permissionMap es obligatorio." }, { status: 400 });
     }
 
-    await ensureTenantRoles(ctx.tenantId);
-    const roles = await ensureTenantRoles(ctx.tenantId);
-    const role = roles.find((r) => r._id === roleId);
+    const roles = await listRolesByTenant(ctx.tenantId);
+    const role = roles.find((r) => r._id === roleId) ?? null;
 
-    if (!role || role.tenantId !== ctx.tenantId) {
+    if (role && role.tenantId !== ctx.tenantId) {
       return NextResponse.json({ ok: false, error: "Rol no encontrado." }, { status: 404 });
     }
 
-    const code = getRoleCode(role);
+    const code = role ? getRoleCode(role) : null;
     const callerRoleCode = ctx.membership
       ? await getCallerRoleCode(ctx.tenantId, ctx.membership.roleIds)
       : null;
@@ -104,20 +102,36 @@ export async function PATCH(request: Request, context: RouteContext) {
       ? await resolvePermissionDetailsForMembership(ctx.tenantId, ctx.membership)
       : null;
     const permissionMap = normalizePermissionMap(body.permissionMap);
-    const writeCheck = assertCanWriteProfilePermissions({
-      callerCode: callerRoleCode,
-      callerEffective: details?.effective ?? {},
-      role,
-      permissionMap,
+    if (role) {
+      const writeCheck = assertCanWriteProfilePermissions({
+        callerCode: callerRoleCode,
+        callerEffective: details?.effective ?? {},
+        role,
+        permissionMap,
+      });
+      if (!writeCheck.ok) {
+        return NextResponse.json({ ok: false, error: writeCheck.error }, { status: 403 });
+      }
+    }
+    const written = await writeNelzuriIdentity({
+      op: "role.permissions",
+      actorUserId: ctx.user._id,
+      tenantId: ctx.tenantId,
+      roleId,
+      permissionIds: Object.entries(permissionMap)
+        .filter(([, allowed]) => allowed)
+        .map(([permissionId]) => permissionId),
     });
-    if (!writeCheck.ok) {
-      return NextResponse.json({ ok: false, error: writeCheck.error }, { status: 403 });
-    }
-    const updated = await updateRolePermissionMap(ctx.tenantId, roleId, permissionMap);
 
-    if (!updated) {
-      return NextResponse.json({ ok: false, error: "No se pudo actualizar el rol." }, { status: 500 });
+    if (!written.ok) {
+      const status = written.reason === "not_found" ? 404 : written.status || 403;
+      return NextResponse.json({ ok: false, error: "No se pudo actualizar el rol." }, { status });
     }
+    const updated = {
+      _id: roleId,
+      permissionMap: written.permissionMap ?? permissionMap,
+      permissionIds: written.permissionIds ?? [],
+    };
 
     if (!ctx.compatMode) {
       await writeAudit({
@@ -134,7 +148,7 @@ export async function PATCH(request: Request, context: RouteContext) {
       ok: true,
       role: {
         id: updated._id,
-        code: getRoleCode(updated),
+        code,
         permissionMap: updated.permissionMap,
         permissionIds: updated.permissionIds,
       },

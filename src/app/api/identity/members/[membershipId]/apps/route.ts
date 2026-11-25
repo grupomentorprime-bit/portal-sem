@@ -3,10 +3,8 @@ import { requirePermission } from "@/core/identity";
 import { writeAudit } from "@/lib/identity/audit";
 import { parseAuthorizedAppsPatch } from "@/lib/desktop/app-access";
 import { readSpaceContract } from "@/lib/desktop/store";
-import {
-  findMembershipById,
-  updateMembershipAuthorizedApps,
-} from "@/lib/identity/memberships";
+import { findMembershipById } from "@/lib/identity/memberships";
+import { writeNelzuriIdentity } from "@/lib/identity/nelzuri-identity-client";
 import { isSystemAccountUser } from "@/lib/identity/iam-guard";
 import { findUserById } from "@/lib/identity/users";
 
@@ -22,13 +20,13 @@ export async function PATCH(request: Request, context: RouteContext) {
 
     const { membershipId } = await context.params;
     const membership = await findMembershipById(membershipId);
-    if (!membership || membership.tenantId !== ctx.tenantId) {
+    if ((membership && membership.tenantId !== ctx.tenantId) || (!membership && ctx.session.authority !== "nelzuri")) {
       return NextResponse.json({ ok: false, error: "Membresía no encontrada." }, { status: 404 });
     }
 
     // Las llaves no elevan rol IAM: basta settings.team en el Espacio.
     // Sí se protege la cuenta de sistema.
-    const targetUser = await findUserById(membership.userId);
+    const targetUser = membership ? await findUserById(membership.userId) : null;
     if (targetUser && isSystemAccountUser(targetUser)) {
       return NextResponse.json(
         { ok: false, error: "No se puede modificar el acceso de la cuenta de sistema." },
@@ -37,10 +35,14 @@ export async function PATCH(request: Request, context: RouteContext) {
     }
 
     const body = (await request.json().catch(() => null)) as { authorizedApps?: unknown } | null;
-    const contract = await readSpaceContract(ctx.tenantId);
+    const knownApps = ["growth-os", "cumple", "aprende-hoy", "rrhh"] as const;
+    const contracted =
+      ctx.session.authority === "nelzuri"
+        ? knownApps.filter((id) => (ctx.contractedApps ?? []).includes(id))
+        : (await readSpaceContract(ctx.tenantId)).contracted;
     const patch = parseAuthorizedAppsPatch({
       authorizedApps: body?.authorizedApps,
-      contracted: contract.contracted,
+      contracted,
     });
     if (!patch.ok) {
       return NextResponse.json(
@@ -49,9 +51,18 @@ export async function PATCH(request: Request, context: RouteContext) {
       );
     }
 
-    const updated = await updateMembershipAuthorizedApps(membershipId, patch.authorizedApps);
-    if (!updated) {
-      return NextResponse.json({ ok: false, error: "No se pudo guardar el acceso." }, { status: 500 });
+    const written = await writeNelzuriIdentity({
+      op: "membership.apps",
+      actorUserId: ctx.user._id,
+      membershipId,
+      tenantId: ctx.tenantId,
+      authorizedApps: patch.authorizedApps,
+    });
+    if (!written.ok) {
+      return NextResponse.json(
+        { ok: false, error: "No se pudo guardar el acceso." },
+        { status: written.status || 403 }
+      );
     }
 
     if (!ctx.compatMode) {
@@ -62,9 +73,9 @@ export async function PATCH(request: Request, context: RouteContext) {
         entity: "membership",
         entityId: membershipId,
         metadata: {
-          targetUserId: membership.userId,
+          targetUserId: membership?.userId,
           authorizedApps: patch.authorizedApps,
-          contractedApps: contract.contracted,
+          contractedApps: contracted,
         },
       });
     }
@@ -72,10 +83,10 @@ export async function PATCH(request: Request, context: RouteContext) {
     return NextResponse.json({
       ok: true,
       membership: {
-        id: updated._id,
-        authorizedApps: updated.authorizedApps ?? [],
+        id: membershipId,
+        authorizedApps: written.authorizedApps ?? patch.authorizedApps,
       },
-      contractedApps: contract.contracted,
+      contractedApps: contracted,
     });
   } catch (error) {
     console.error(error);

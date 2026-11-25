@@ -1,15 +1,8 @@
 import { NextResponse } from "next/server";
 import { requirePermission } from "@/core/identity";
 import { writeAudit } from "@/lib/identity/audit";
+import { findMembershipById } from "@/lib/identity/memberships";
 import {
-  findMembershipById,
-  updateMembershipRoles,
-  updateMembershipStatus,
-  deleteMembership,
-  archiveMembershipAccess,
-} from "@/lib/identity/memberships";
-import {
-  ensureTenantRoles,
   findRoleByCode,
   findRoleByName,
   findRolesByIds,
@@ -36,7 +29,8 @@ import {
   isSpaceAdministratorRole,
   LAST_SPACE_ADMIN_ERROR,
 } from "@/lib/identity/last-admin";
-import { findUserById, updateUserStatus } from "@/lib/identity/users";
+import { findUserById } from "@/lib/identity/users";
+import { writeNelzuriIdentity } from "@/lib/identity/nelzuri-identity-client";
 import {
   deleteUserSessions,
   reconcileSessionsAfterSpaceAccessRemoved,
@@ -53,6 +47,29 @@ export async function PATCH(request: Request, context: RouteContext) {
     if (ctx instanceof NextResponse) return ctx;
 
     const { membershipId } = await context.params;
+    if (ctx.session.authority === "nelzuri") {
+      const requested = (await request.json()) as { roleName?: string; roleId?: string; roleCode?: string };
+      const roleCode = requested.roleCode?.trim() || requested.roleId?.trim() || requested.roleName?.trim() || "";
+      const written = await writeNelzuriIdentity({
+        op: "membership.role",
+        actorUserId: ctx.user._id,
+        membershipId,
+        tenantId: ctx.tenantId,
+        roleCode,
+      });
+      if (!written.ok) {
+        const status = written.reason === "last_admin" ? 409 : written.reason === "not_found" ? 404 : 403;
+        return NextResponse.json({ ok: false, error: "No se pudo actualizar el rol." }, { status });
+      }
+      return NextResponse.json({
+        ok: true,
+        membership: {
+          id: membershipId,
+          roleIds: written.roleIds ?? [],
+          roleCode: written.roleCode ?? roleCode,
+        },
+      });
+    }
     const membership = await findMembershipById(membershipId);
 
     if (!membership || membership.tenantId !== ctx.tenantId) {
@@ -63,7 +80,6 @@ export async function PATCH(request: Request, context: RouteContext) {
       ? await getCallerRoleCode(ctx.tenantId, ctx.membership.roleIds)
       : null;
 
-    await ensureTenantRoles(ctx.tenantId);
     const currentRoles = await findRolesByIds(ctx.tenantId, membership.roleIds);
     const targetCode = getTargetRoleCode(currentRoles);
     const targetUser = await findUserById(membership.userId);
@@ -182,10 +198,21 @@ export async function PATCH(request: Request, context: RouteContext) {
       }
     }
 
-    const updated = await updateMembershipRoles(membershipId, [role._id]);
-    if (!updated) {
-      return NextResponse.json({ ok: false, error: "No se pudo actualizar el rol." }, { status: 500 });
+    const written = await writeNelzuriIdentity({
+      op: "membership.role",
+      actorUserId: ctx.user._id,
+      membershipId,
+      tenantId: ctx.tenantId,
+      roleCode: newRoleCode ?? "",
+    });
+    if (!written.ok) {
+      const status = written.reason === "last_admin" ? 409 : written.status || 500;
+      return NextResponse.json({ ok: false, error: "No se pudo actualizar el rol." }, { status });
     }
+    const updated = {
+      _id: written.membershipId ?? membershipId,
+      roleIds: written.roleIds ?? [role._id],
+    };
 
     if (!ctx.compatMode) {
       await writeAudit({
@@ -246,6 +273,38 @@ export async function DELETE(request: Request, context: RouteContext) {
       );
     }
 
+    if (ctx.session.authority === "nelzuri") {
+      if (ctx.membership?._id === membershipId) {
+        return NextResponse.json(
+          { ok: false, error: "No puedes modificar tu propio acceso." },
+          { status: 403 }
+        );
+      }
+      const removing = action.startsWith("remove");
+      const nextStatus =
+        action === "restore" ? "active" : action === "suspend" ? "suspended" : removing ? "archived" : "suspended";
+      const written = await writeNelzuriIdentity({
+        op: removing ? "membership.revoke" : "membership.status",
+        actorUserId: ctx.user._id,
+        membershipId,
+        tenantId: ctx.tenantId,
+        status: nextStatus,
+      });
+      if (!written.ok) {
+        const status = written.reason === "last_admin" ? 409 : written.reason === "not_found" ? 404 : 403;
+        return NextResponse.json({ ok: false, error: "No se pudo modificar el acceso." }, { status });
+      }
+      if (removing && action.endsWith("access") && written.userId && written.tenantId) {
+        await reconcileSessionsAfterSpaceAccessRemoved(written.userId, written.tenantId);
+      }
+      return NextResponse.json({
+        ok: true,
+        action,
+        tenantScoped: true,
+        userStatusUntouched: true,
+      });
+    }
+
     const membership = await findMembershipById(membershipId);
     if (!membership || membership.tenantId !== ctx.tenantId) {
       return NextResponse.json({ ok: false, error: "Membresía no encontrada." }, { status: 404 });
@@ -255,7 +314,6 @@ export async function DELETE(request: Request, context: RouteContext) {
       ? await getCallerRoleCode(ctx.tenantId, ctx.membership.roleIds)
       : null;
 
-    await ensureTenantRoles(ctx.tenantId);
     const currentRoles = await findRolesByIds(ctx.tenantId, membership.roleIds);
     const targetCode = getTargetRoleCode(currentRoles);
     const targetUser = await findUserById(membership.userId);
@@ -302,7 +360,17 @@ export async function DELETE(request: Request, context: RouteContext) {
         }
       }
 
-      await archiveMembershipAccess(membershipId);
+      const written = await writeNelzuriIdentity({
+        op: "membership.revoke",
+        actorUserId: ctx.user._id,
+        membershipId,
+        tenantId: membership.tenantId,
+        status: "archived",
+      });
+      if (!written.ok) {
+        const status = written.reason === "last_admin" ? 409 : written.status || 403;
+        return NextResponse.json({ ok: false, error: "No se pudo quitar el acceso." }, { status });
+      }
       await reconcileSessionsAfterSpaceAccessRemoved(membership.userId, membership.tenantId);
 
       if (!ctx.compatMode) {
@@ -325,15 +393,47 @@ export async function DELETE(request: Request, context: RouteContext) {
     }
 
     if (action === "suspend") {
-      await updateMembershipStatus(membershipId, "suspended");
+      const written = await writeNelzuriIdentity({
+        op: "membership.status",
+        actorUserId: ctx.user._id,
+        membershipId,
+        tenantId: membership.tenantId,
+        status: "suspended",
+      });
+      if (!written.ok) {
+        return NextResponse.json({ ok: false, error: "No se pudo suspender." }, { status: written.status || 403 });
+      }
       await deleteUserSessions(membership.userId);
     } else if (action === "block") {
       // Legacy: cuenta global. Equipo V1 no expone ni usa esta acción.
-      await updateUserStatus(membership.userId, "suspended");
-      await updateMembershipStatus(membershipId, "suspended");
+      const account = await writeNelzuriIdentity({
+        op: "user.status",
+        actorUserId: ctx.user._id,
+        userId: membership.userId,
+        status: "suspended",
+      });
+      const written = await writeNelzuriIdentity({
+        op: "membership.status",
+        actorUserId: ctx.user._id,
+        membershipId,
+        tenantId: membership.tenantId,
+        status: "suspended",
+      });
+      if (!account.ok || !written.ok) {
+        return NextResponse.json({ ok: false, error: "No se pudo bloquear." }, { status: 403 });
+      }
       await deleteUserSessions(membership.userId);
     } else if (action === "archive") {
-      await updateMembershipStatus(membershipId, "archived");
+      const written = await writeNelzuriIdentity({
+        op: "membership.status",
+        actorUserId: ctx.user._id,
+        membershipId,
+        tenantId: membership.tenantId,
+        status: "archived",
+      });
+      if (!written.ok) {
+        return NextResponse.json({ ok: false, error: "No se pudo archivar." }, { status: written.status || 403 });
+      }
       await deleteUserSessions(membership.userId);
     } else if (action === "restore") {
       if (membership.status !== "archived" && membership.status !== "suspended") {
@@ -342,7 +442,16 @@ export async function DELETE(request: Request, context: RouteContext) {
           { status: 400 }
         );
       }
-      await updateMembershipStatus(membershipId, "active");
+      const written = await writeNelzuriIdentity({
+        op: "membership.status",
+        actorUserId: ctx.user._id,
+        membershipId,
+        tenantId: membership.tenantId,
+        status: "active",
+      });
+      if (!written.ok) {
+        return NextResponse.json({ ok: false, error: "No se pudo reactivar." }, { status: written.status || 403 });
+      }
     } else {
       if (membership.status !== "archived") {
         return NextResponse.json(
@@ -353,7 +462,16 @@ export async function DELETE(request: Request, context: RouteContext) {
           { status: 400 }
         );
       }
-      await deleteMembership(membershipId);
+      const written = await writeNelzuriIdentity({
+        op: "membership.revoke",
+        actorUserId: ctx.user._id,
+        membershipId,
+        tenantId: membership.tenantId,
+        status: "archived",
+      });
+      if (!written.ok) {
+        return NextResponse.json({ ok: false, error: "No se pudo quitar el acceso." }, { status: written.status || 403 });
+      }
       await deleteUserSessions(membership.userId);
     }
 

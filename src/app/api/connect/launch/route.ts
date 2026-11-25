@@ -1,18 +1,14 @@
 import { NextResponse } from "next/server";
-import { auditConnect } from "@/lib/connect/audit";
-import { readConnectAccess } from "@/lib/connect/access";
-import { issueLaunchCode } from "@/lib/connect/protocol";
 import { deskIssuerFromRequest } from "@/lib/connect/desk";
-import { readConnectSecret } from "@/lib/connect/secret";
-import { mongoLaunchCodeStore } from "@/lib/connect/store";
+import { writeNelzuriIdentity } from "@/lib/identity/nelzuri-identity-client";
 import { loadSessionContext } from "@/lib/identity/sessions";
 import { publicInternalError } from "@/core/security/public-error";
 
 export const dynamic = "force-dynamic";
 
 /**
- * Emite el código de Cumple. Keycloak sigue siendo el IdP de la sesión del escritorio;
- * este paso no abre otro proveedor ni acepta un destino elegido por el navegador.
+ * Pide el código a NELZURI.
+ * El plan (`contractedApps`) y la membresía se leen allá; esta ruta no los resuelve ni los guarda.
  */
 export async function POST(request: Request) {
   const headers = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" };
@@ -30,27 +26,17 @@ export async function POST(request: Request) {
   const tenantId = session.session.tenantId?.trim() ?? "";
 
   try {
-    const access = await readConnectAccess({
-      userId: session.user._id,
+    const issued = await writeNelzuriIdentity({
+      op: "launch.issue",
+      actorUserId: session.user._id,
       tenantId,
       appId,
-    });
-    const contractedApps = access.contractedApps;
-    const issued = await issueLaunchCode({
-      now: new Date(),
-      secretConfigured: Boolean(readConnectSecret()),
-      userId: session.user._id,
-      tenantId,
-      appId,
-      issuerOrigin: deskIssuerFromRequest(request),
       transactionHash,
-      access: { ...access, contractedApps },
-      store: mongoLaunchCodeStore(),
-      audit: auditConnect,
+      issuerOrigin: deskIssuerFromRequest(request),
     });
-    if (!issued.ok) {
-      const status = issued.reason === "unconfigured" ? 503 : 403;
-      return NextResponse.json({ ok: false, reason: issued.reason }, { status, headers });
+    if (!issued.ok || !issued.code || !issued.callback || !issued.expiresAt) {
+      const status = issued.status === 503 ? 503 : 403;
+      return NextResponse.json({ ok: false, reason: issued.reason ?? "denied" }, { status, headers });
     }
     return NextResponse.json(
       { ok: true, callback: issued.callback, code: issued.code, expiresAt: issued.expiresAt },

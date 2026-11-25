@@ -1,8 +1,6 @@
 import { NextResponse } from "next/server";
 import { isSecureCookieFromHeaders, SESSION_COOKIE } from "@/core/identity/auth/config";
 import { publicOriginFromHost } from "@/core/tenant/hosts";
-import { auditConnect } from "@/lib/connect/audit";
-import { readConnectAccess } from "@/lib/connect/access";
 import { allowedCumpleBase, deskOriginFromEnv } from "@/lib/connect/desk";
 import {
   escritorioReturnHref,
@@ -13,9 +11,7 @@ import {
 } from "@/lib/connect/policy";
 import { planGrowthOsSession } from "@/lib/identity/nelzuri-authority";
 import { readNelzuriAuthority } from "@/lib/identity/nelzuri-authority-client";
-import { redeemLaunchCode } from "@/lib/connect/protocol";
-import { readConnectSecret, readPreviousConnectSecret } from "@/lib/connect/secret";
-import { mongoLaunchCodeStore } from "@/lib/connect/store";
+import { readConnectSecret } from "@/lib/connect/secret";
 import { createSession } from "@/lib/identity/sessions";
 import { publicInternalError } from "@/core/security/public-error";
 import { nelzuriEscritorioUrl } from "@/lib/nelzuri-app";
@@ -153,20 +149,30 @@ export async function POST(request: Request) {
 
   try {
     const secret = readConnectSecret();
-    const redeemed = await redeemLaunchCode({
-      now: new Date(),
-      secret,
-      previousSecret: readPreviousConnectSecret(),
-      providedSecret: secret ?? "",
-      code: submission.code,
-      transaction: submission.transaction,
-      destinationOrigin: submission.destinationOrigin,
-      issuerOrigin: submission.issuerOrigin,
-      accessFor: (ticket) => readConnectAccess(ticket),
-      store: mongoLaunchCodeStore(),
-      audit: auditConnect,
-    });
-    if (!redeemed.ok) return backToDesk(submission.destinationOrigin);
+    const desk = deskOrigin();
+    if (!secret || !desk) return backToDesk(submission.destinationOrigin);
+    const exchanged = await fetch(`${desk}/api/connect/exchange`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${secret}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        code: submission.code,
+        transaction: submission.transaction,
+        destinationOrigin: submission.destinationOrigin,
+        issuerOrigin: submission.issuerOrigin,
+      }),
+      signal: AbortSignal.timeout(8_000),
+    }).catch(() => null);
+    const redeemed = (await exchanged?.json().catch(() => null)) as {
+      ok?: boolean;
+      userId?: string;
+      tenantId?: string;
+    } | null;
+    if (!exchanged?.ok || !redeemed?.ok || !redeemed.userId || !redeemed.tenantId) {
+      return backToDesk(submission.destinationOrigin);
+    }
 
     const landing = productLandingUrl(submission.destinationOrigin, base);
     if (!landing) return backToDesk(submission.destinationOrigin);

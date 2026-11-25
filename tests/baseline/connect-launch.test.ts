@@ -821,7 +821,8 @@ describe("NELZURI Connect — entrada a Cumple", () => {
     assert.match(callback, /audience: "cumple"/);
     assert.match(callback, /authorization/);
     assert.doesNotMatch(callback, /domain:/);
-    assert.match(callback, /redeemLaunchCode/);
+    assert.match(callback, /\/api\/connect\/exchange/);
+    assert.doesNotMatch(callback, /mongoLaunchCodeStore|readConnectAccess/);
     const exchange = readFileSync(resolve("src/app/api/connect/exchange/route.ts"), "utf8");
     assert.match(exchange, /authorization/i);
     assert.match(exchange, /readPreviousConnectSecret/);

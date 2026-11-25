@@ -71,9 +71,10 @@ describe("provisión externa", () => {
   it("el guardado del plan conserva la activación comercial y registra la provisión", () => {
     const src = readFileSync("src/app/api/platform/spaces/[tenantId]/apps/route.ts", "utf8");
     assert.match(src, /noteCommercialActivation/);
-    assert.match(src, /writeSpaceContract/);
-    assert.match(src, /recoverExternalProvision/);
-    assert.match(src, /externalProvision/);
+    assert.match(src, /writeNelzuriIdentity/);
+    assert.match(src, /contract\.set/);
+    assert.equal(src.includes("writeSpaceContract"), false);
+    assert.equal(src.includes("recoverExternalProvision"), false);
     assert.equal(src.includes("void provisionRrhhCompany"), false);
     assert.equal(src.includes("void provisionAprendeHoyCompany"), false);
     assert.equal(src.includes("response?.ok"), false);

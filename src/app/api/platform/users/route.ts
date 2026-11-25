@@ -1,11 +1,9 @@
+import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import { requirePlatformOperator } from "@/core/identity";
 import { hasPlatformOwnerCapability } from "@/core/identity/platform/capability";
-import {
-  createMaintainedUser,
-  listMaintainedUsers,
-  updateMaintainedPlatformUser,
-} from "@/lib/platform/user-maintainer";
+import { writeNelzuriIdentity } from "@/lib/identity/nelzuri-identity-client";
+import { listMaintainedUsers } from "@/lib/platform/user-maintainer";
 import { isOwnerProfileId } from "@/lib/platform/user-profiles";
 import { listPlatformSpaceNames } from "@/lib/platform/spaces";
 
@@ -49,18 +47,35 @@ export async function POST(request: Request) {
   }
 
   try {
-    const created = await createMaintainedUser({
+    const password = randomBytes(18).toString("base64url");
+    const created = await writeNelzuriIdentity({
+      op: "user.create",
       actorUserId: ctx.user._id,
       displayName: body.displayName ?? "",
       email: body.email ?? "",
       profile: body.profile,
-      tenantId: body.tenantId,
+      tenantId: body.tenantId ?? "",
+      password,
     });
-    return NextResponse.json({ ok: true, user: created });
+    if (!created.ok) {
+      const status = created.reason === "exists" ? 409 : created.status || 400;
+      return NextResponse.json(
+        { ok: false, error: created.reason === "exists" ? "Ese correo ya tiene cuenta." : "No se pudo crear el usuario." },
+        { status }
+      );
+    }
+    return NextResponse.json({
+      ok: true,
+      user: {
+        email: created.email,
+        displayName: body.displayName ?? "",
+        profile: body.profile,
+        password,
+      },
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message : "No se pudo crear el usuario.";
-    const status = message === "Ese correo ya tiene cuenta." ? 409 : 400;
-    return NextResponse.json({ ok: false, error: message }, { status });
+    return NextResponse.json({ ok: false, error: message }, { status: 400 });
   }
 }
 
@@ -81,12 +96,17 @@ export async function PATCH(request: Request) {
   }
 
   try {
-    await updateMaintainedPlatformUser({
+    const saved = await writeNelzuriIdentity({
+      op: "user.profile",
       actorUserId: ctx.user._id,
       userId: body.userId,
       displayName: body.displayName ?? "",
       profile: body.profile,
     });
+    if (!saved.ok) {
+      const status = saved.reason === "not_found" ? 404 : saved.status || 400;
+      return NextResponse.json({ ok: false, error: "No se pudo guardar la cuenta." }, { status });
+    }
     return NextResponse.json({ ok: true });
   } catch (error) {
     const message = error instanceof Error ? error.message : "No se pudo guardar la cuenta.";

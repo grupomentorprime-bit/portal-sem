@@ -94,7 +94,9 @@ describe("OT-GROWTH-PLATFORM-ADMIN-004 — contrato y frontera", () => {
     const service = readSrc("src/core/identity/platform/grant-space-access.ts");
     const lib = readSrc("src/lib/platform/enter-space.ts");
     assert.match(route, /requirePlatformOperator/);
-    assert.match(route, /grantOperatorSpaceAccess/);
+    assert.match(route, /writeNelzuriIdentity/);
+    assert.match(route, /roleCode: asOwner \? "super_admin" : "support"/);
+    assert.doesNotMatch(route, /grantOperatorSpaceAccess/);
     assert.match(lib, /grantOperatorSpaceAccess/);
     assert.match(service, /ROLE_CODES\.SUPPORT/);
     assert.match(service, /identity_memberships/);
