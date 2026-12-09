@@ -91,11 +91,8 @@ describe("lugar del departamento", () => {
 
   it("el escritorio y la plataforma muestran ese nombre", () => {
     const root = resolve(process.cwd());
-    const desk = readFileSync(resolve(root, "src/app/escritorio/page.tsx"), "utf8");
     const layout = readFileSync(resolve(root, "src/app/admin/layout.tsx"), "utf8");
     const home = readFileSync(resolve(root, "src/app/admin/page.tsx"), "utf8");
-    assert.match(desk, /activeDepartmentName/);
-    assert.match(desk, /departmentName \|\| active\?\.name/);
     assert.match(layout, /activeDepartmentName/);
     assert.match(layout, /institutionShortName: departmentName/);
     assert.match(home, /departmentName \|\|/);

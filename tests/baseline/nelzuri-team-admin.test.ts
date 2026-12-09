@@ -201,15 +201,7 @@ describe("directorio de equipo NELZURI", () => {
   });
 });
 
-describe("superficie de Equipo en Ajustes", () => {
-  const team = readFileSync(
-    resolve(process.cwd(), "src/components/desktop/DesktopSpaceTeam.tsx"),
-    "utf8"
-  );
-  const profiles = readFileSync(
-    resolve(process.cwd(), "src/components/desktop/DesktopSpaceProfiles.tsx"),
-    "utf8"
-  );
+describe("ajustes de perfiles del Espacio", () => {
   const settings = readFileSync(
     resolve(process.cwd(), "src/lib/desktop/space-settings.ts"),
     "utf8"
@@ -219,21 +211,8 @@ describe("superficie de Equipo en Ajustes", () => {
     "utf8"
   );
 
-  it("administra personas, invitaciones y llaves sin crear contraseñas ni planes", () => {
-    assert.match(team, /Agregar persona/);
-    assert.match(team, /Buscar por nombre o correo/);
-    assert.match(team, /\/api\/identity\/invitations/);
-    assert.match(team, /\/api\/identity\/invitations\/resend/);
-    assert.match(team, /action=suspend/);
-    assert.match(team, /action=restore/);
-    assert.match(team, /action=remove-access/);
-    assert.match(team, /onDirtyChange/);
-    assert.doesNotMatch(team, /password/i);
-    assert.doesNotMatch(team, /tenantId/);
-
+  it("los perfiles siguen en el Espacio y no aceptan un tenant del cuerpo", () => {
     assert.match(settings, /panel:\s*"roles"/);
-    assert.match(profiles, /identity\.roles|\/api\/identity\/roles/);
-    assert.match(profiles, /No puedes otorgar|permisos superiores|Fuera de tu alcance|readOnly/);
     assert.match(rolesRoute, /ctx\.tenantId/);
     assert.doesNotMatch(rolesRoute, /body\.tenantId/);
   });

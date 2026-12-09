@@ -5,17 +5,22 @@ import { publicOriginFromHost } from "@/core/tenant/hosts";
 import { allowedCumpleBase, deskOriginFromEnv } from "@/lib/connect/desk";
 import {
   escritorioReturnHref,
+  growthOsCallbackOrigin,
   normalizeOrigin,
   productLandingUrl,
   productSessionCookieOptions,
   readCallbackSubmission,
 } from "@/lib/connect/policy";
-import { planGrowthOsSession } from "@/lib/identity/nelzuri-authority";
+import {
+  institutionalModulePath,
+  planGrowthOsSession,
+  planInstitutionalSession,
+} from "@/lib/identity/nelzuri-authority";
 import { readNelzuriAuthority } from "@/lib/identity/nelzuri-authority-client";
 import { readConnectSecret } from "@/lib/connect/secret";
 import { createSession } from "@/lib/identity/sessions";
 import { publicInternalError } from "@/core/security/public-error";
-import { nelzuriEscritorioUrl } from "@/lib/nelzuri-app";
+import { absoluteCallbackExit, nelzuriEscritorioUrl } from "@/lib/nelzuri-app";
 
 export const dynamic = "force-dynamic";
 
@@ -26,10 +31,8 @@ function destinationFromRequest(request: Request): string {
 }
 
 function backToDesk(requestOrigin: string): NextResponse {
-  const response = NextResponse.redirect(
-    nelzuriEscritorioUrl() ?? escritorioReturnHref(requestOrigin, deskOriginFromEnv()),
-    303
-  );
+  const href = nelzuriEscritorioUrl() ?? escritorioReturnHref(requestOrigin, deskOriginFromEnv());
+  const response = NextResponse.redirect(absoluteCallbackExit(requestOrigin, href), 303);
   response.headers.set("Cache-Control", "no-store");
   response.headers.set("Referrer-Policy", "no-referrer");
   return response;
@@ -59,9 +62,13 @@ function deskOrigin(): string | null {
 /** El escritorio canjea en su base. Growth OS abre la sesión en la suya y entra a /admin. */
 async function openGrowthOs(request: Request, requestOrigin: string): Promise<NextResponse | null> {
   const desk = deskOrigin();
-  const self = portalOrigin();
+  const self = growthOsCallbackOrigin({
+    requestOrigin,
+    configuredOrigin: portalOrigin(),
+    nodeEnv: process.env.NODE_ENV,
+  });
   const issuer = normalizeOrigin(request.headers.get("origin"));
-  if (!desk || !self || issuer !== desk || normalizeOrigin(requestOrigin) !== self) return null;
+  if (!desk || !self || issuer !== desk) return null;
 
   const form = await request.formData().catch(() => null);
   const code = form?.get("code");
@@ -96,21 +103,31 @@ async function openGrowthOs(request: Request, requestOrigin: string): Promise<Ne
   }
 
   const authority = await readNelzuriAuthority(body.userId);
-  const plan = planGrowthOsSession({
-    exchangeOk: true,
-    appId: body.appId,
-    userId: body.userId,
-    tenantId: body.tenantId,
-    authority,
-  });
+  const modulePath = institutionalModulePath(body.appId ?? "");
+  const plan = modulePath
+    ? planInstitutionalSession({
+        exchangeOk: true,
+        appId: body.appId,
+        userId: body.userId,
+        tenantId: body.tenantId,
+        authority,
+      })
+    : planGrowthOsSession({
+        exchangeOk: true,
+        appId: body.appId,
+        userId: body.userId,
+        tenantId: body.tenantId,
+        authority,
+      });
   if (!plan.ok) return backToDesk(requestOrigin);
+  if (!modulePath && body.appId !== "growth-os") return backToDesk(requestOrigin);
 
   const session = await createSession({
     userId: plan.userId,
     tenantId: plan.tenantId,
     authority: plan.authority,
   });
-  const response = NextResponse.redirect(`${self}/admin`, 303);
+  const response = NextResponse.redirect(`${self}${modulePath ?? "/admin"}`, 303);
   response.cookies.set(SESSION_COOKIE, sealSessionId(session._id, getSessionSecret()), {
     httpOnly: true,
     secure: isSecureCookieFromHeaders(request.headers),

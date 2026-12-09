@@ -6,6 +6,7 @@ import { applyPrivateNoStoreHeader, buildContentSecurityPolicy } from "@/core/se
 import { isPlatformOriginHost, resolveRequestHost } from "@/core/tenant/hosts";
 import { publicRedirectUrl } from "@/core/identity/auth/public-origin";
 import { toGrowthLoginPath } from "@/lib/identity/login-route";
+import { nelzuriEscritorioUrl } from "@/lib/nelzuri-app";
 
 function requestNonce(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
@@ -53,7 +54,6 @@ function isPlatformProductPath(pathname: string): boolean {
     pathname.startsWith("/login/") ||
     pathname === "/robots.txt" ||
     pathname === "/sitemap.xml" ||
-    pathname === "/escritorio" ||
     pathname.startsWith("/dev")
   );
 }
@@ -65,6 +65,11 @@ export function proxy(request: NextRequest) {
   const csp = buildContentSecurityPolicy(process.env, { nonce });
   const next = () => continueWithPathname(request, nonce, csp);
   const redirect = (url: URL) => withDocumentHeaders(NextResponse.redirect(url), pathname, csp);
+
+  if (pathname === "/escritorio" || pathname.startsWith("/escritorio/")) {
+    const desk = nelzuriEscritorioUrl();
+    return redirect(desk ? new URL(desk) : publicRedirectUrl(request, "/admin"));
+  }
 
   if (isPlatformOriginHost(host) && !isPlatformProductPath(pathname)) {
     if (pathname === "/" || pathname === "/ayuda") {
@@ -82,8 +87,7 @@ export function proxy(request: NextRequest) {
   const isProtected =
     pathname.startsWith("/admin") ||
     pathname.startsWith("/internal") ||
-    pathname.startsWith("/platform") ||
-    pathname === "/escritorio";
+    pathname.startsWith("/platform");
 
   if (!isProtected) {
     return next();

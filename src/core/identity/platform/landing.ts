@@ -1,7 +1,7 @@
 import { PLATFORM_ADMIN_HOME } from "@/core/identity/platform/codes";
+import { portalDeskRedirect } from "@/lib/nelzuri-app";
 
 const SPACE_HOME = "/admin";
-const DESKTOP_HOME = "/escritorio";
 const NO_SPACE_PATH = "/admin/sin-espacio";
 
 function sanitizeNext(next: string | null | undefined): string | null {
@@ -14,7 +14,7 @@ function isDefaultSpaceLanding(path: string): boolean {
   const pathOnly = path.split("?")[0];
   return (
     pathOnly === SPACE_HOME ||
-    pathOnly === DESKTOP_HOME ||
+    pathOnly === "/escritorio" ||
     pathOnly === "/admin/config" ||
     pathOnly === NO_SPACE_PATH
   );
@@ -25,10 +25,10 @@ function isDefaultSpaceLanding(path: string): boolean {
  *
  * Prioridad:
  * 1. `next=/platform…` solo si es operador de plataforma (`platformRoles`).
- * 2. Operador de plataforma → `/escritorio`
+ * 2. Operador de plataforma → escritorio NELZURI, o `/admin` si no hay URL
  *    (incluso sin membresía; no se infiere por email/tenant/rol de un Espacio)
  * 3. Usuario sin Espacio → `/admin/sin-espacio`
- * 4. Usuario con Espacio(s) → `/escritorio` (o `next` profundo no-default);
+ * 4. Usuario con Espacio(s) → escritorio NELZURI, o `/admin` si no hay URL (o `next` profundo no-default);
  *    el Espacio activo lo resuelve `resolveActiveTenantForUser` / picker existente
  */
 export function resolvePostAuthDestination(input: {
@@ -40,16 +40,16 @@ export function resolvePostAuthDestination(input: {
   const nextPath = next?.split("?")[0] ?? "";
 
   if (nextPath.startsWith(PLATFORM_ADMIN_HOME)) {
-    return input.isPlatformOperator ? next! : input.hasSpace ? DESKTOP_HOME : NO_SPACE_PATH;
+    return input.isPlatformOperator ? next! : input.hasSpace ? portalDeskRedirect() : NO_SPACE_PATH;
   }
 
-  if (nextPath === DESKTOP_HOME) {
-    return DESKTOP_HOME;
+  if (nextPath === "/escritorio") {
+    return portalDeskRedirect();
   }
 
-  // Operador: la mesa. La consola solo si pidió /platform.
+  // Operador: el escritorio separado. La consola solo si pidió /platform.
   if (input.isPlatformOperator) {
-    return DESKTOP_HOME;
+    return portalDeskRedirect();
   }
 
   if (!input.hasSpace) {
@@ -60,5 +60,5 @@ export function resolvePostAuthDestination(input: {
     return next;
   }
 
-  return DESKTOP_HOME;
+  return portalDeskRedirect();
 }

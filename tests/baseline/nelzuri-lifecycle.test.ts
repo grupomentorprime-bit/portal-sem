@@ -239,16 +239,7 @@ describe("ciclo de vida visible en Clientes", () => {
     assert.equal(route.includes("projectAppLifecycle"), false);
     assert.equal(/deleteMany|\$unset|\$pull/.test(route), false);
 
-    const consoleSrc = readFileSync(
-      resolve(ROOT, "src/components/desktop/DesktopClientConsole.tsx"),
-      "utf8"
-    );
-    assert.match(consoleSrc, /projectAppLifecycle/);
-    assert.match(consoleSrc, /Este estado no quita aplicaciones del plan/);
-    assert.match(consoleSrc, /Un pedido no contrata/);
-    assert.match(consoleSrc, /method: "POST"/);
-    assert.match(consoleSrc, /contractedApps: apps/);
-    assert.equal(consoleSrc.includes("provisionRrhhCompany"), false);
-    assert.equal(consoleSrc.includes("provisionAprendeHoyCompany"), false);
+    assert.equal(route.includes("provisionRrhhCompany"), false);
+    assert.equal(route.includes("provisionAprendeHoyCompany"), false);
   });
 });

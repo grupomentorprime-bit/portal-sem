@@ -73,7 +73,7 @@ describe("OT-GROWTH-SAAS-005 — contratos de código", () => {
 
     const switchRoute = readSrc("src/app/api/identity/spaces/switch/route.ts");
     assert.match(switchRoute, /assertActiveMembership/);
-    assert.match(switchRoute, /redirectedTo:\s*"\/escritorio"/);
+    assert.match(switchRoute, /portalDeskRedirect\(\)/);
 
     const callback = readSrc("src/app/api/identity/auth/keycloak/callback/route.ts");
     assert.match(callback, /preferredTenantId/);

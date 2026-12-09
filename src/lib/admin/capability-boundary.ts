@@ -8,6 +8,7 @@ import {
   specializedAppForInternalPath,
   type SpecializedAppId,
 } from "@/nelzuri";
+import { portalDeskRedirect } from "@/lib/nelzuri-app";
 
 const SESSION_PATHS = new Set(["/admin/login", "/admin/sin-espacio"]);
 
@@ -72,12 +73,12 @@ export function decideAdminEntry(
 }
 
 function homeOf(opened: readonly SpecializedAppId[]): string {
-  if (opened.length !== 1) return "/escritorio";
+  if (opened.length !== 1) return portalDeskRedirect();
   const open = manifestById(opened[0]).open;
-  return open.type === "internal" ? open.href : "/escritorio";
+  return open.type === "internal" ? open.href : portalDeskRedirect();
 }
 
 function redirectTo(href: string, pathname: string): { kind: "redirect"; href: string } {
-  if (href === pathname) return { kind: "redirect", href: "/escritorio" };
+  if (href === pathname) return { kind: "redirect", href: portalDeskRedirect() };
   return { kind: "redirect", href };
 }

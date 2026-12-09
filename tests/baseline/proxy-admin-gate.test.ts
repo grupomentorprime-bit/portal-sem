@@ -47,16 +47,16 @@ describe("OT-GROWTH-TEST-001 — gate admin sin sesión", () => {
     assert.equal(res.status, 200);
   });
 
-  it("redirige /escritorio a /login cuando no hay cookie", () => {
+  it("redirige /escritorio al admin cuando NELZURI no tiene URL", () => {
     const res = proxy(makeRequest("/escritorio"));
     assert.equal(res.status, 307);
-    assert.equal(new URL(res.headers.get("location")!).pathname, "/login");
-    assert.equal(new URL(res.headers.get("location")!).searchParams.get("next"), "/escritorio");
+    assert.equal(new URL(res.headers.get("location")!).pathname, "/admin");
   });
 
-  it("permite /escritorio con cookie de sesión", () => {
-    const res = proxy(makeRequest("/escritorio", sessionCookie()));
-    assert.equal(res.status, 200);
+  it("redirige /escritorio al admin aunque haya cookie", () => {
+    const res = proxy(makeRequest("/escritorio", `${SESSION_COOKIE}=sess-test`));
+    assert.equal(res.status, 307);
+    assert.equal(new URL(res.headers.get("location")!).pathname, "/admin");
   });
 
   it("no exige sesión en rutas públicas del portal del Espacio", () => {
@@ -114,8 +114,9 @@ describe("Host de plataforma — entrada Growth OS", () => {
       const programas = proxy(makeRequest("/programas", undefined, platformOrigin));
       assert.equal(programas.status, 307);
       assert.equal(new URL(programas.headers.get("location")!).pathname, "/");
-      const desk = proxy(makeRequest("/escritorio", sessionCookie(), platformOrigin));
-      assert.equal(desk.status, 200);
+      const desk = proxy(makeRequest("/escritorio", `${SESSION_COOKIE}=sess-test`, platformOrigin));
+      assert.equal(desk.status, 307);
+      assert.equal(new URL(desk.headers.get("location")!).pathname, "/admin");
     });
   });
 

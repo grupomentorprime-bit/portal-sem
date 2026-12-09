@@ -83,16 +83,6 @@ describe("entrega de invitaciones NELZURI", () => {
     );
   });
 
-  it("Equipo muestra los tres estados y reenvía pendientes", () => {
-    const team = readFileSync(
-      resolve(process.cwd(), "src/components/desktop/DesktopSpaceTeam.tsx"),
-      "utf8"
-    );
-    assert.match(team, /inviteCreateFeedback/);
-    assert.match(team, /\/api\/identity\/invitations\/resend/);
-    assert.match(team, /canResendInvitation/);
-  });
-
   it("Equipo admin alerta cuando el correo es rechazado", () => {
     const client = readFileSync(
       resolve(process.cwd(), "src/components/admin/UsuariosCmsClient.tsx"),

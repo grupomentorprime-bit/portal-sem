@@ -23,6 +23,7 @@ import {
   materializeNelzuriSession,
   readsLocalIdentity,
   type NelzuriAuthorityMembership,
+  type NelzuriAuthorityUnit,
   type NelzuriSessionView,
 } from "@/lib/identity/nelzuri-authority";
 
@@ -36,6 +37,7 @@ export type LoadedSession = {
   roleNames: string[];
   spaces: Array<{ tenantId: string; name: string }>;
   contractedApps: string[];
+  units: NelzuriAuthorityUnit[];
 };
 
 export async function createSession(input: {
@@ -182,6 +184,8 @@ function membershipFromAuthority(
     roleIds: [...membership.roleIds],
     status: "active",
     ...(membership.authorizedApps != null ? { authorizedApps: membership.authorizedApps } : {}),
+    ...(membership.unitAccess ? { unitAccess: membership.unitAccess } : {}),
+    ...(membership.studentAffairsScope ? { studentAffairsScope: membership.studentAffairsScope } : {}),
     joinedAt: membership.joinedAt,
     createdAt: membership.joinedAt,
     updatedAt: membership.joinedAt,
@@ -192,24 +196,6 @@ function membershipFromAuthority(
 function presentCentralSession(session: IdentitySession): IdentitySession {
   if (session.authority === "nelzuri") return session;
   return { ...session, authority: "nelzuri" };
-}
-
-/**
- * Alcance de Congreso y de asuntos estudiantiles, si el documento histórico
- * sigue siendo de esta persona y de este Espacio. No copia roles ni permisos.
- */
-function withLocalScope(
-  membership: IdentityMembership,
-  local: IdentityMembership | null
-): IdentityMembership {
-  if (!local || local.userId !== membership.userId || local.tenantId !== membership.tenantId) {
-    return membership;
-  }
-  return {
-    ...membership,
-    ...(local.unitAccess ? { unitAccess: local.unitAccess } : {}),
-    ...(local.studentAffairsScope ? { studentAffairsScope: local.studentAffairsScope } : {}),
-  };
 }
 
 async function finishNelzuriLoad(
@@ -224,18 +210,9 @@ async function finishNelzuriLoad(
   }
   await touchSessionIfStale(current);
 
-  let membership = view.membership
+  const membership = view.membership
     ? membershipFromAuthority(view.membership, current.userId)
     : null;
-  if (membership) {
-    try {
-      const { findMembership } = await import("@/lib/identity/memberships");
-      const local = await findMembership(current.userId, membership.tenantId);
-      membership = withLocalScope(membership, local);
-    } catch {
-      // El alcance histórico no autoriza. Si no se puede leer, siguen los permisos de NELZURI.
-    }
-  }
 
   return {
     session: presentCentralSession(current),
@@ -247,6 +224,7 @@ async function finishNelzuriLoad(
     roleNames: view.roleNames,
     spaces: view.spaces,
     contractedApps: view.contractedApps,
+    units: view.units,
   };
 }
 

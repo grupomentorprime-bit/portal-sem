@@ -818,7 +818,7 @@ export function ParticipantSheet({
                       })
                     }
                     options={[
-                      { value: "unknown", label: "Por confirmar" },
+                      { value: "unknown", label: "Sin dato" },
                       { value: "none", label: "No requiere" },
                       { value: "requested", label: "Requiere" },
                     ]}

@@ -426,7 +426,7 @@ export function NewParticipantDialog({
               setLodgingNeed(e.target.value as typeof lodgingNeed)
             }
             options={[
-              { value: "unknown", label: "Por confirmar" },
+              { value: "unknown", label: "Sin dato" },
               { value: "none", label: "No requiere" },
               { value: "requested", label: "Requiere alojamiento" },
             ]}

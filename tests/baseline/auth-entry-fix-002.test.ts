@@ -35,7 +35,7 @@ describe("OT-GROWTH-AUTH-ENTRY-FIX-002 — resolvePostAuthDestination", () => {
         isPlatformOperator: true,
         next: "/admin",
       }),
-      "/escritorio"
+      "/admin"
     );
   });
 
@@ -46,7 +46,7 @@ describe("OT-GROWTH-AUTH-ENTRY-FIX-002 — resolvePostAuthDestination", () => {
         isPlatformOperator: true,
         next: null,
       }),
-      "/escritorio"
+      "/admin"
     );
   });
 
@@ -57,7 +57,7 @@ describe("OT-GROWTH-AUTH-ENTRY-FIX-002 — resolvePostAuthDestination", () => {
         isPlatformOperator: false,
         next: null,
       }),
-      "/escritorio"
+      "/admin"
     );
     assert.equal(pickActiveTenantId([{ tenantId: SEM, joinedAt: "2026-01-01T00:00:00.000Z" }]), SEM);
   });
@@ -69,7 +69,7 @@ describe("OT-GROWTH-AUTH-ENTRY-FIX-002 — resolvePostAuthDestination", () => {
         isPlatformOperator: false,
         next: null,
       }),
-      "/escritorio"
+      "/admin"
     );
     assert.equal(pickActiveTenantId([{ tenantId: ADL, joinedAt: "2026-01-01T00:00:00.000Z" }]), ADL);
   });
@@ -86,7 +86,7 @@ describe("OT-GROWTH-AUTH-ENTRY-FIX-002 — resolvePostAuthDestination", () => {
         isPlatformOperator: false,
         next: null,
       }),
-      "/escritorio"
+      "/admin"
     );
   });
 
@@ -117,7 +117,7 @@ describe("OT-GROWTH-AUTH-ENTRY-FIX-002 — resolvePostAuthDestination", () => {
         isPlatformOperator: false,
         next: "/platform",
       }),
-      "/escritorio"
+      "/admin"
     );
     assert.equal(
       resolvePostAuthDestination({
@@ -152,7 +152,7 @@ describe("OT-GROWTH-AUTH-ENTRY-FIX-002 — resolvePostAuthDestination", () => {
         isPlatformOperator: true,
         next: null,
       }),
-      "/escritorio"
+      "/admin"
     );
     assert.equal(
       resolvePostAuthDestination({
@@ -191,7 +191,7 @@ describe("OT-GROWTH-AUTH-ENTRY-FIX-002 — un solo resolver en puntos de entrada
     assert.match(login, /redirectTo/);
 
     assert.match(landing, /Operador de plataforma/);
-    assert.match(landing, /return DESKTOP_HOME/);
+    assert.match(landing, /return portalDeskRedirect\(\)/);
     // Prioridad operador antes de hasSpace → /admin
     const opIdx = landing.indexOf("if (input.isPlatformOperator)");
     const noSpaceIdx = landing.indexOf("if (!input.hasSpace)");

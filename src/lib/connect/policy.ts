@@ -78,6 +78,31 @@ export function normalizeOrigin(value: string | null | undefined): string | null
   }
 }
 
+function isLoopbackOrigin(origin: string): boolean {
+  const hostname = new URL(origin).hostname.toLowerCase();
+  return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1";
+}
+
+/**
+ * Origen con el que este proceso canjea el código de Growth OS.
+ * En producción solo vale el host configurado.
+ * En desarrollo el formulario llega a loopback aunque `APP_URL` siga siendo el dominio publicado.
+ * El canje sigue exigiendo que NELZURI haya emitido el código para ese mismo origen.
+ */
+export function growthOsCallbackOrigin(input: {
+  requestOrigin: string | null | undefined;
+  configuredOrigin: string | null | undefined;
+  nodeEnv?: string;
+}): string | null {
+  const request = normalizeOrigin(input.requestOrigin);
+  const configured = normalizeOrigin(input.configuredOrigin);
+  if (!request || !configured) return null;
+  if (request === configured) return configured;
+  if (input.nodeEnv === "production") return null;
+  if (!isLoopbackOrigin(request)) return null;
+  return request;
+}
+
 /** Padre del host del escritorio (`growthos.ejemplo.cl` → `ejemplo.cl`). Loopback no tiene base. */
 export function spaceBaseFromDeskOrigin(deskOrigin: string | null | undefined): string | null {
   const origin = normalizeOrigin(deskOrigin);

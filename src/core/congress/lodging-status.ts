@@ -40,11 +40,11 @@ export function resolveLodgingUiState(input: {
   if (need === "requested") {
     return { status: "unassigned", pendingReason: "unassigned" };
   }
-  return { status: "unknown", pendingReason: "unknown" };
+  return { status: "unknown" };
 }
 
 export function isLodgingPending(state: LodgingUiState): boolean {
-  return state.status === "unknown" || state.status === "unassigned" || state.status === "assigned";
+  return state.status === "unassigned" || state.status === "assigned";
 }
 
 export function assertLodgingNeedAllowed(input: {

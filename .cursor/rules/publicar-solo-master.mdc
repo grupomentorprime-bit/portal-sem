@@ -1,40 +1,33 @@
 ---
-description: Publicar en master y dejar solo esa rama, eligiendo antes qué subir y qué descartar
+description: Protege el trabajo en portal-sem y publica en master solo con autorización
 alwaysApply: true
 ---
 
-# Publicar solo en master
+# Trabajo en portal-sem
 
-El destino de las actualizaciones es `master`. Al cerrar trabajo, o cuando pidan subir cambios, no dejes ramas secundarias: al final solo debe quedar `master` (local y en `origin`).
+Estas reglas valen para este repositorio. Publicar directo en `master` no es una política para otros proyectos.
 
-## 1. Inventario antes de subir o borrar
+## Siempre
 
-Lista lo que existe y **no está en `master`**. Incluye cambios sin commit, commits de la rama actual y cada rama local o remota distinta de `master`.
+No sobrescribas ni borres trabajo existente. No uses `push --force`, `reset --hard` ni un rebase que reescriba historial ya publicado. No saltes hooks de git. No versiones secretos ni `.env`; si piden commitearlos, avisa y no lo hagas.
 
-```text
-No está en master
-- rama: feat/ejemplo  (3 commits, no fusionada)
-  - abc1234 fix(congreso): cuadre de caja
-  - def5678 feat(congreso): comprobante PDF
-- sin commit: src/app/admin/page.tsx
-- remoto: origin/fix/programa  (ya está en master: se puede borrar)
+Commit, merge, push y borrar ramas solo con autorización. Antes de subir o borrar, lista lo que no está en `master` y espera la selección.
 
-Para subir a master: …
-Para descartar y borrar la rama: …
-```
+Ejecuta las pruebas pertinentes al cambio. Si el cambio es de interfaz o de un flujo visual, verifícalo en el navegador.
 
-No subas ni borres hasta que elijan, en ese listado, qué entra a `master` y qué se descarta.
+## Según el pedido
 
-## 2. Subir lo elegido
+- Implementar: aplica las guías técnicas de ese cambio.
+- Planificar: revisa los documentos relevantes. No abras un procedimiento extra.
+- Consultar: responde directo. No actives procedimientos de desarrollo.
+- Publicar: solo si autorizan publicar este repositorio, sigue la sección Publicar.
 
-- Integra en `master` solo lo marcado para subir y haz `git push origin master`.
-- Si `master` ya tiene commits que la rama no tiene, fusiona `origin/master` primero y conserva el comportamiento que ya está en `master` cuando haya conflicto.
-- No uses `push --force` ni reescribas `master`.
-- No incluyas secretos (`.env`, credenciales). Avisa si piden commitearlos.
+## Publicar
 
-## 3. Dejar solo master
+Solo en portal-sem, y solo después de mostrar qué entra a `master` y recibir autorización. No abras un pull request ni otro flujo de integración salvo que esa autorización lo pida.
 
-- Borra cada rama secundaria local y su `origin/…` cuando ya está en `master`, o cuando la marcaron para descartar.
-- No borres `master`.
-- No borres una rama con trabajo que no está en `master` si todavía no dijeron que se descarta.
-- Confirma con `git branch -vv` y `git status` que la rama actual es `master` y que no quedan ramas secundarias.
+- Integra en `master` únicamente lo elegido y haz `git push origin master`.
+- Si `origin/master` tiene commits que la rama no tiene, fusiona `origin/master` primero.
+- Si hay conflictos, no elijas una versión solo. Analiza el conflicto, conserva los cambios compatibles y pide decisión cuando implique descartar comportamiento o información.
+- Borra una rama secundaria local y su `origin/…` solo si ya está en `master` o si la marcaron para descartar. No borres `master`. No borres una rama con trabajo fuera de `master` si no la descartaron.
+- Confirma con `git branch -vv` y `git status` que la rama actual es `master`.

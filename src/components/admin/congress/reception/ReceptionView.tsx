@@ -403,6 +403,7 @@ export function ReceptionView({
                   const arrivalBusy = arrivalSavingId?.startsWith(`${reg._id}:`) ?? false;
                   const entryNumber = registrationEntryNumber(reg);
                   const form = formSubmissionDisplay(reg);
+                  const lodgingDetail = lodgingPendingReasonLabel(lodging.pendingReason);
                   return (
                     <tr
                       key={reg._id}
@@ -454,17 +455,15 @@ export function ReceptionView({
                       </td>
                       <td className="px-3 py-2.5">
                         <p>{lodgingLabel(lodging)}</p>
-                        {lodging.pendingReason ? (
-                          <p className="text-xs text-muted">
-                            {lodgingPendingReasonLabel(lodging.pendingReason)}
-                          </p>
+                        {lodgingDetail ? (
+                          <p className="text-xs text-muted">{lodgingDetail}</p>
                         ) : null}
                       </td>
                       <td className="px-3 py-2.5">
                         {form.at && form.label ? (
                           <FormOkNotice at={form.at} />
                         ) : (
-                          "—"
+                          <span className="text-xs text-muted">Sin formulario</span>
                         )}
                       </td>
                       <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>

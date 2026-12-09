@@ -150,6 +150,7 @@ describe("corte C — sesión sin authority", () => {
     assert.match(sessions, /decideUnmarkedSession/);
     assert.doesNotMatch(sessions, /identity_users/);
     assert.match(sessions, /unitAccess/);
+    assert.doesNotMatch(sessions, /findMembership|identity_memberships/);
     assert.doesNotMatch(sessions, /permissionOverrides/);
   });
 });

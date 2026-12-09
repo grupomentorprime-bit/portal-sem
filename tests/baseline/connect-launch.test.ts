@@ -837,8 +837,6 @@ describe("NELZURI Connect — entrada a Cumple", () => {
     assert.match(secret, /server-only/);
     assert.match(secret, /CONNECT_EXCHANGE_SECRET_PREVIOUS/);
     for (const file of [
-      "src/components/desktop/MentorDesktop.tsx",
-      "src/components/desktop/EscritorioReturn.tsx",
       "src/lib/connect/policy.ts",
       "src/lib/connect/secret-policy.ts",
       "src/components/sites/cumple/CumpleShell.tsx",

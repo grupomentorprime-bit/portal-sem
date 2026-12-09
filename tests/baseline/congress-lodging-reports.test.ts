@@ -158,7 +158,7 @@ describe("buildLodgingCapacityReport", () => {
 });
 
 describe("buildLodgingPendingReport", () => {
-  it("lista sin cama, por confirmar y sin confirmar; omite quien no requiere o ya está confirmado", () => {
+  it("lista sin cama y sin confirmar; omite sin dato, quien no requiere y quien ya está confirmado", () => {
     const homes = [home({ _id: "h1", name: "Casa Alfa" })];
     const registrations = [
       reg({ _id: "r-zone10", fullName: "Zoe", zoneId: "zona-10", churchName: "IPN NORTE", lodgingNeed: "requested" }),
@@ -184,17 +184,17 @@ describe("buildLodgingPendingReport", () => {
 
     assert.deepEqual(
       report.people.map((person) => person.fullName),
-      ["Ana Duda", "Cancelado", "Luis Asignado", "Pedro Solicita", "Zoe"]
+      ["Cancelado", "Luis Asignado", "Pedro Solicita", "Zoe"]
     );
     const byName = new Map(report.people.map((person) => [person.fullName, person]));
-    assert.equal(byName.get("Pedro Solicita")?.statusLabel, "Sin asignar");
+    assert.equal(byName.get("Pedro Solicita")?.statusLabel, "Por confirmar");
     assert.equal(byName.get("Pedro Solicita")?.detail, "Pidió cama y aún no tiene hogar");
-    assert.equal(byName.get("Ana Duda")?.statusLabel, "Por confirmar");
+    assert.equal(byName.get("Ana Duda"), undefined);
     assert.equal(
       byName.get("Luis Asignado")?.detail,
       "Asignado, falta confirmar · Hogar N° 1 · Casa Alfa · Sábado 21"
     );
-    assert.equal(byName.get("Cancelado")?.statusLabel, "Sin asignar");
+    assert.equal(byName.get("Cancelado")?.statusLabel, "Por confirmar");
     assert.equal(byName.get("Zoe")?.churchZoneLabel, "IPN NORTE · Zona 10");
   });
 });

@@ -6,13 +6,14 @@ import { loadHomePage } from "@/core/portal";
 import { getPortalContext } from "@/lib/portal/site";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { nelzuriEscritorioUrl } from "@/lib/nelzuri-app";
 import { consolidatePageSeo, seoToMetadata, buildRenderContext, preparePageBlocks } from "@/core/portal";
 
 export default async function HomePage() {
   const ctx = await getPortalContext();
 
   if (!ctx) {
-    redirect("/escritorio");
+    redirect(nelzuriEscritorioUrl() ?? "/login");
   }
 
   const { institution } = ctx.config;

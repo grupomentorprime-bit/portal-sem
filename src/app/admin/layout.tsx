@@ -3,6 +3,7 @@ import { AdminShell } from "@/components/identity/AdminShell";
 import { isAdminShellV2Enabled } from "@/lib/admin/feature-flags";
 import { getInstitutionalRoleLabel } from "@/lib/admin/institutional";
 import { isCongressVaronesPlace } from "@/core/congress/place";
+import { deliveredCatalogCovers } from "@/core/units/delivered-catalog";
 import {
   CONGRESS_VARONES_FORMS_ALIAS_PATH,
   CONGRESS_VARONES_HOME_PATH,
@@ -105,6 +106,7 @@ export default async function AdminLayout({
         tenantId: session!.session.tenantId,
         roleCodes,
         unitAccess: session?.membership?.unitAccess,
+        units: session?.units,
       })
     : "";
   const spaceDisplayName =
@@ -164,13 +166,18 @@ export default async function AdminLayout({
   let enabledAppIds: string[] | null = null;
   let unitIds: string[] | null = null;
   if (session?.membership?.unitAccess?.mode === "units" && hasSpace) {
-    const { getDatabase } = await import("@/lib/mongodb");
-    const { listOrgUnits } = await import("@/core/units/repository");
     const { membershipUnitScope } = await import("@/core/units/access");
-    const db = await getDatabase();
-    const units = await listOrgUnits(db, session.session.tenantId);
+    const access = session.membership.unitAccess;
+    const delivered = session.units.filter((unit) => unit.tenantId === session.session.tenantId);
+    let units: Array<{ unitId: string; status: "active" | "inactive" | "archived"; enabledAppIds: string[] }> =
+      delivered;
+    if (!deliveredCatalogCovers(delivered, session.session.tenantId, access.unitIds)) {
+      const { listOrgUnits } = await import("@/core/units/repository");
+      const { getDatabase } = await import("@/lib/mongodb");
+      units = await listOrgUnits(await getDatabase(), session.session.tenantId);
+    }
     const scope = membershipUnitScope({
-      unitAccess: session.membership.unitAccess,
+      unitAccess: access,
       units,
     });
     unitIds = scope.unitIds;
