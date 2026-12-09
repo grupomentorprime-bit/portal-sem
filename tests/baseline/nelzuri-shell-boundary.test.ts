@@ -207,14 +207,14 @@ describe("independencia del shell institucional", () => {
           const decision = gate({ pathname, tenantId, permissions, growthOs });
           assert.equal(decision.kind, "redirect", `${tenantId} ${pathname}`);
           if (decision.kind === "redirect") {
-            assert.equal(decision.href, "/admin");
+            assert.equal(decision.href, growthOs ? "/admin" : "/escritorio");
           }
         }
       }
       assert.equal(gate({ pathname: "/admin", tenantId, permissions, growthOs: true }).kind, "allow");
       const denied = gate({ pathname: "/admin/ventas", tenantId, permissions, growthOs: false });
       assert.equal(denied.kind, "redirect");
-      if (denied.kind === "redirect") assert.equal(denied.href, "/admin");
+      if (denied.kind === "redirect") assert.equal(denied.href, "/escritorio");
     }
 
     assert.deepEqual(
@@ -316,7 +316,7 @@ describe("independencia del shell institucional", () => {
         enabledUnitAppIds: otra.enabledUnitAppIds,
       });
       assert.equal(blocked.kind, "redirect");
-      if (blocked.kind === "redirect") assert.equal(blocked.href, "/admin");
+      if (blocked.kind === "redirect") assert.equal(blocked.href, "/escritorio");
       assert.equal(await db.collection("identity_users").countDocuments(), 0);
       assert.equal(await db.collection("tenants").countDocuments(), 0);
     } finally {
@@ -520,7 +520,7 @@ describe("independencia del shell institucional", () => {
         });
         assert.equal(decision.kind, "redirect", `${tenantId} ${growthOs}`);
         if (decision.kind === "redirect") {
-          assert.equal(decision.href, "/admin");
+          assert.equal(decision.href, growthOs ? "/admin" : "/escritorio");
         }
       }
     }
@@ -544,7 +544,7 @@ describe("independencia del shell institucional", () => {
         });
         assert.equal(decision.kind, "redirect");
         if (decision.kind === "redirect") {
-          assert.equal(decision.href, "/admin");
+          assert.equal(decision.href, growthOs ? "/admin" : "/escritorio");
         }
       }
     }

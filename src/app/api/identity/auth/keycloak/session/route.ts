@@ -6,10 +6,17 @@ import {
   KeycloakAuthError,
   loginWithKeycloakPassword,
 } from "@/core/identity/auth/keycloak";
-import { KeycloakAccessError } from "@/lib/identity/keycloak-access";
-import { openCentralSession } from "@/lib/identity/central-login";
-import { getRequestMeta } from "@/lib/identity/sessions";
+import {
+  finishKeycloakLogin,
+  KeycloakAccessError,
+} from "@/lib/identity/keycloak-access";
+import {
+  createSession,
+  getRequestMeta,
+  setSessionCookie,
+} from "@/lib/identity/sessions";
 import { resolveActiveTenantIdFromRequest } from "@/core/tenant/context";
+import { updateUserLastLogin } from "@/lib/identity/users";
 import { writeAudit } from "@/lib/identity/audit";
 import { hasPlatformOperatorCapability } from "@/core/identity/platform/capability";
 import { resolvePostAuthDestination } from "@/core/identity/platform/landing";
@@ -48,36 +55,30 @@ export async function POST(request: Request) {
     const preferredTenantId = await resolveActiveTenantIdFromRequest();
     const tokens = await loginWithKeycloakPassword({ username: email, password });
     const profile = await fetchKeycloakUserInfo(tokens.accessToken);
-    const meta = await getRequestMeta();
-    const opened = await openCentralSession({
-      email: profile.email ?? email,
+    const { user, activeTenantId } = await finishKeycloakLogin(
+      profile,
       preferredTenantId,
+      tokens.accessToken
+    );
+
+    const meta = await getRequestMeta();
+    const session = await createSession({
+      userId: user._id,
+      tenantId: activeTenantId ?? "",
       ip: meta.ip,
       userAgent: meta.userAgent,
     });
-    if (!opened.ok) {
-      return NextResponse.json(
-        { ok: false, error: "Esta cuenta no tiene acceso. Vuelve a entrar cuando esté autorizada." },
-        { status: 403 }
-      );
-    }
+    await setSessionCookie(session._id);
+    await updateUserLastLogin(user._id);
 
     await writeAudit({
-      tenantId: opened.activeTenantId || preferredTenantId || "none",
-      userId: opened.userId,
+      tenantId: activeTenantId || preferredTenantId || "none",
+      userId: user._id,
       action: "auth.login.keycloak",
       entity: "session",
-      entityId: opened.sessionId,
+      entityId: session._id,
     });
 
-    const user = {
-      _id: opened.userId,
-      email: opened.email,
-      displayName: opened.displayName,
-      status: "active" as const,
-      ...(opened.platformRoles ? { platformRoles: opened.platformRoles } : {}),
-    };
-    const activeTenantId = opened.activeTenantId;
     const isPlatformOperator = hasPlatformOperatorCapability(user);
     const redirectTo = resolvePostAuthDestination({
       hasSpace: Boolean(activeTenantId),

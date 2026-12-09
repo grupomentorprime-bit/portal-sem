@@ -1,13 +1,76 @@
 import { NextResponse } from "next/server";
+import { findTenantById } from "@/core/tenant";
 import { requirePlatformOperator } from "@/core/identity/middleware/guards";
-import { parseContractPatch, resolveContractedApps } from "@/lib/desktop/contract";
+import { provisionAprendeHoyCompany } from "@/lib/connect/provision-aprende-hoy";
+import { provisionRrhhCompany } from "@/lib/connect/provision-rrhh";
+import {
+  recoverExternalProvision,
+  type ExternalProvisionApp,
+  type ExternalProvisionRecord,
+} from "@/lib/connect/provision-state";
+import { TENANTS_COLLECTION } from "@/core/tenant/constants";
+import {
+  newlyContracted,
+  parseContractPatch,
+  resolveContractedApps,
+} from "@/lib/desktop/contract";
 import { noteCommercialActivation } from "@/lib/desktop/attention-store";
-import { mongoAppRequestStore } from "@/lib/desktop/store";
+import {
+  mongoAppRequestStore,
+  readSpaceContract,
+  writeSpaceContract,
+} from "@/lib/desktop/store";
 import { writeAudit } from "@/lib/identity/audit";
-import { writeNelzuriIdentity } from "@/lib/identity/nelzuri-identity-client";
+import { getDatabase } from "@/lib/mongodb";
 
 interface RouteParams {
   params: Promise<{ tenantId: string }>;
+}
+
+async function rememberExternalProvision(
+  tenantId: string,
+  appId: ExternalProvisionApp,
+  request: () => Promise<ExternalProvisionRecord>
+): Promise<void> {
+  const db = await getDatabase();
+  const tenants = db.collection<{
+    _id: string;
+    tenantId?: string;
+    externalProvision?: Partial<Record<ExternalProvisionApp, ExternalProvisionRecord>>;
+  }>(TENANTS_COLLECTION);
+  const current = await tenants.findOne({ $or: [{ _id: tenantId }, { tenantId }] });
+  if (!current) return;
+  const prior = current.externalProvision?.[appId];
+  const recovery = recoverExternalProvision(prior);
+  if (prior && prior.state !== "not_configured") {
+    console.error(
+      "[escritorio] provisión externa no se repite",
+      tenantId,
+      appId,
+      recovery.state,
+      recovery.reason
+    );
+    return;
+  }
+  const at = new Date().toISOString();
+  const record = await request().catch(() => ({
+    state: "failed" as const,
+    httpStatus: null,
+    at,
+  }));
+  await tenants.updateOne(
+    { _id: current._id },
+    { $set: { externalProvision: { ...current.externalProvision, [appId]: record } } }
+  );
+  if (record.state !== "activated") {
+    console.error(
+      "[escritorio] provisión externa sin activar",
+      tenantId,
+      appId,
+      record.state,
+      record.httpStatus
+    );
+  }
 }
 
 export async function POST(request: Request, { params }: RouteParams) {
@@ -26,43 +89,60 @@ export async function POST(request: Request, { params }: RouteParams) {
   });
   if (!patch.ok) return NextResponse.json({ ok: false }, { status: 400 });
 
-  const written = await writeNelzuriIdentity({
-    op: "contract.set",
-    actorUserId: ctx.user._id,
-    tenantId: decoded,
-    contractedApps: patch.contractedApps,
-    aprendeHoyEntryUrl: patch.aprendeHoyEntryUrl,
-  });
-  if (!written.ok) {
-    const status = written.reason === "not_found" ? 404 : written.status === 403 ? 403 : 400;
-    return NextResponse.json({ ok: false, reason: written.reason ?? "denied" }, { status });
-  }
+  const db = await getDatabase();
+  const tenant = await findTenantById(db, decoded);
+  if (!tenant) return NextResponse.json({ ok: false }, { status: 404 });
 
-  const added = written.added ?? [];
+  const before = await readSpaceContract(tenant.tenantId);
+  await writeSpaceContract(tenant.tenantId, patch);
+
   const store = mongoAppRequestStore();
+  const added = newlyContracted(before.contracted, patch.contractedApps);
   for (const appId of added) {
-    if (appId !== "growth-os" && appId !== "cumple" && appId !== "aprende-hoy" && appId !== "rrhh") {
-      continue;
-    }
-    await store.fulfillOpen(decoded, appId);
+    await store.fulfillOpen(tenant.tenantId, appId);
     await noteCommercialActivation({
-      tenantId: decoded,
+      tenantId: tenant.tenantId,
       appId,
       actorUserId: ctx.user._id,
       actorName: ctx.user.displayName,
     }).catch(() => null);
   }
 
-  const appsChanged = written.appsChanged === true;
-  const entryChanged = written.entryChanged === true;
+  const companyName = tenant.name?.trim() || tenant.tenantId;
+  const email = ctx.user.email.trim().toLowerCase();
+  const displayName = ctx.user.displayName.trim() || email;
+  if (added.includes("rrhh")) {
+    await rememberExternalProvision(tenant.tenantId, "rrhh", () =>
+      provisionRrhhCompany({
+        tenantId: tenant.tenantId,
+        companyName,
+        email,
+        displayName,
+      })
+    );
+  }
+  if (added.includes("aprende-hoy")) {
+    await rememberExternalProvision(tenant.tenantId, "aprende-hoy", () =>
+      provisionAprendeHoyCompany({
+        tenantId: tenant.tenantId,
+        companyName,
+        email,
+        displayName,
+      })
+    );
+  }
+
+  const appsChanged = before.contracted.join(",") !== patch.contractedApps.join(",");
+  const entryChanged = (before.aprendeHoyEntryUrl ?? null) !== patch.aprendeHoyEntryUrl;
   if (appsChanged || entryChanged) {
     await writeAudit({
       scope: "platform",
       userId: ctx.user._id,
       action: "platform.space.contract",
       entity: "tenant",
-      entityId: decoded,
+      entityId: tenant.tenantId,
       metadata: {
+        name: tenant.name,
         contractedApps: patch.contractedApps,
         appsChanged,
         entryChanged,
@@ -73,7 +153,7 @@ export async function POST(request: Request, { params }: RouteParams) {
   return NextResponse.json({
     ok: true,
     contractedApps: resolveContractedApps({
-      tenantId: decoded,
+      tenantId: tenant.tenantId,
       contractedApps: patch.contractedApps,
     }),
   });

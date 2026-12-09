@@ -5,9 +5,6 @@ import {
   updateSessionActiveTenant,
 } from "@/lib/identity/active-space";
 import { writeAudit } from "@/lib/identity/audit";
-import { decideNelzuriSpaceSwitch, readsLocalIdentity } from "@/lib/identity/nelzuri-authority";
-import { readNelzuriAuthority } from "@/lib/identity/nelzuri-authority-client";
-import { portalDeskRedirect } from "@/lib/nelzuri-app";
 
 /**
  * POST — cambio explícito de Espacio.
@@ -28,36 +25,19 @@ export async function POST(request: Request) {
       );
     }
 
-    if (!readsLocalIdentity(ctx.session)) {
-      const authority = await readNelzuriAuthority(ctx.user._id);
-      const decision = decideNelzuriSpaceSwitch({
-        requestedTenantId: tenantId,
-        memberships:
-          authority?.user.id === ctx.user._id && authority.user.status === "active"
-            ? authority.memberships
-            : [],
-      });
-      if (!decision.ok) {
-        return NextResponse.json(
-          { ok: false, error: "No tienes membresía activa en ese Espacio." },
-          { status: 403 }
-        );
-      }
-    } else {
-      const membership = await assertActiveMembership(ctx.user._id, tenantId);
-      if (!membership) {
-        return NextResponse.json(
-          { ok: false, error: "No tienes membresía activa en ese Espacio." },
-          { status: 403 }
-        );
-      }
+    const membership = await assertActiveMembership(ctx.user._id, tenantId);
+    if (!membership) {
+      return NextResponse.json(
+        { ok: false, error: "No tienes membresía activa en ese Espacio." },
+        { status: 403 }
+      );
     }
 
     if (ctx.tenantId === tenantId) {
       return NextResponse.json({
         ok: true,
         activeTenantId: tenantId,
-        redirectedTo: portalDeskRedirect(),
+        redirectedTo: "/escritorio",
         unchanged: true,
       });
     }
@@ -76,7 +56,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       ok: true,
       activeTenantId: tenantId,
-      redirectedTo: portalDeskRedirect(),
+      redirectedTo: "/escritorio",
     });
   } catch (error) {
     console.error(error);

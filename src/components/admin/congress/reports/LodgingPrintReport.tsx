@@ -459,7 +459,8 @@ function PendingBody({
 }: {
   report: Extract<LodgingCatalogReport, { kind: "pending" }>;
 }) {
-  const unassigned = report.people.filter((person) => person.statusLabel === "Por confirmar").length;
+  const unassigned = report.people.filter((person) => person.statusLabel === "Sin asignar").length;
+  const unknown = report.people.filter((person) => person.statusLabel === "Por confirmar").length;
   const unconfirmed = report.people.filter((person) => person.statusLabel === "Asignado").length;
 
   return (
@@ -468,6 +469,7 @@ function PendingBody({
         items={[
           { label: "Por resolver", value: String(report.people.length) },
           { label: "Sin hogar", value: String(unassigned) },
+          { label: "Por confirmar", value: String(unknown) },
           { label: "Sin confirmar", value: String(unconfirmed) },
         ]}
       />

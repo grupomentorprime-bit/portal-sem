@@ -15,7 +15,6 @@ export interface AdminTopBarProps extends AdminShellContext {
   collapsed: boolean;
   onToggleSidebar: () => void;
   onOpenMobileNav: () => void;
-  escritorioHref?: string | null;
 }
 
 function canUsePeopleSearch(permissions: string[]): boolean {
@@ -42,7 +41,6 @@ export function AdminTopBar({
   collapsed,
   onToggleSidebar,
   onOpenMobileNav,
-  escritorioHref = null,
 }: AdminTopBarProps) {
   const router = useRouter();
   const pathname = usePathname() ?? "";
@@ -89,14 +87,12 @@ export function AdminTopBar({
           <span className="sr-only">{PLATFORM_DISPLAY_NAME}</span>
         </div>
 
-        {escritorioHref ? (
-          <a
-            href={escritorioHref}
-            className="hidden shrink-0 text-[13px] font-medium text-[var(--gray-700)] hover:text-[var(--gray-900)] sm:inline"
-          >
-            Escritorio
-          </a>
-        ) : null}
+        <Link
+          href="/escritorio"
+          className="hidden shrink-0 text-[13px] font-medium text-[var(--gray-700)] hover:text-[var(--gray-900)] sm:inline"
+        >
+          Escritorio
+        </Link>
 
         {showPeopleSearch ? (
           <form

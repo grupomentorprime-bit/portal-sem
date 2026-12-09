@@ -1,7 +1,6 @@
 import { hasPlatformOperatorCapability } from "@/core/identity/platform/capability";
 import { loadSessionContext } from "@/lib/identity/sessions";
 import { redirect } from "next/navigation";
-import { nelzuriEscritorioUrl } from "@/lib/nelzuri-app";
 import { LogoutButton } from "@/components/identity/LogoutButton";
 import { ProductAuthFrame } from "@/components/product";
 import { Button } from "@/components/ui/button";
@@ -19,7 +18,7 @@ export default async function SinEspacioPage() {
   }
 
   if (hasPlatformOperatorCapability(session.user)) {
-    redirect(nelzuriEscritorioUrl() ?? "/platform");
+    redirect("/escritorio");
   }
 
   if (session.membership && session.session.tenantId?.trim()) {

@@ -5,11 +5,18 @@ import {
   fetchKeycloakUserInfo,
   isKeycloakEnabled,
 } from "@/core/identity/auth/keycloak";
-import { KeycloakAccessError } from "@/lib/identity/keycloak-access";
-import { openCentralSession } from "@/lib/identity/central-login";
-import { getRequestMeta } from "@/lib/identity/sessions";
+import {
+  finishKeycloakLogin,
+  KeycloakAccessError,
+} from "@/lib/identity/keycloak-access";
+import {
+  createSession,
+  getRequestMeta,
+  setSessionCookie,
+} from "@/lib/identity/sessions";
 import { resolveActiveTenantIdFromRequest } from "@/core/tenant/context";
 import { logServerError } from "@/core/security/redact";
+import { updateUserLastLogin } from "@/lib/identity/users";
 import { writeAudit } from "@/lib/identity/audit";
 import { DESK_ENTERED_COOKIE } from "@/lib/desktop/catalog";
 import { hasPlatformOperatorCapability } from "@/core/identity/platform/capability";
@@ -70,31 +77,33 @@ export async function GET(request: Request) {
 
     const tokens = await exchangeKeycloakCode(code, codeVerifier);
     const profile = await fetchKeycloakUserInfo(tokens.accessToken);
-    const meta = await getRequestMeta();
-    const opened = await openCentralSession({
-      email: profile.email ?? "",
+    const { user, activeTenantId } = await finishKeycloakLogin(
+      profile,
       preferredTenantId,
+      tokens.accessToken
+    );
+
+    const meta = await getRequestMeta();
+    const session = await createSession({
+      userId: user._id,
+      tenantId: activeTenantId ?? "",
       ip: meta.ip,
       userAgent: meta.userAgent,
     });
-    if (!opened.ok) {
-      return redirectTo(request, "/login?error=no_access");
-    }
+    await setSessionCookie(session._id);
+    await updateUserLastLogin(user._id);
 
     await writeAudit({
-      tenantId: opened.activeTenantId || preferredTenantId || "none",
-      userId: opened.userId,
+      tenantId: activeTenantId || preferredTenantId || "none",
+      userId: user._id,
       action: "auth.login.keycloak",
       entity: "session",
-      entityId: opened.sessionId,
+      entityId: session._id,
     });
 
     const destination = resolvePostAuthDestination({
-      hasSpace: Boolean(opened.activeTenantId),
-      isPlatformOperator: hasPlatformOperatorCapability({
-        status: "active",
-        platformRoles: opened.platformRoles,
-      }),
+      hasSpace: Boolean(activeTenantId),
+      isPlatformOperator: hasPlatformOperatorCapability(user),
       next: nextPath,
     });
     return redirectTo(request, destination);

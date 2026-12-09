@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requirePlatformOperator } from "@/core/identity";
 import { hasPlatformOwnerCapability } from "@/core/identity/platform/capability";
-import { writeNelzuriIdentity } from "@/lib/identity/nelzuri-identity-client";
+import { setMaintainedUserAccess } from "@/lib/platform/user-maintainer";
 
 export async function POST(request: Request) {
   const ctx = await requirePlatformOperator();
@@ -22,16 +22,11 @@ export async function POST(request: Request) {
   }
 
   try {
-    const saved = await writeNelzuriIdentity({
-      op: "user.status",
+    await setMaintainedUserAccess({
       actorUserId: ctx.user._id,
       userId: body.userId,
       status: body.status,
     });
-    if (!saved.ok) {
-      const status = saved.reason === "not_found" ? 404 : saved.status || 400;
-      return NextResponse.json({ ok: false, error: "No se pudo cambiar el acceso." }, { status });
-    }
     return NextResponse.json({ ok: true });
   } catch (error) {
     const message = error instanceof Error ? error.message : "No se pudo cambiar el acceso.";

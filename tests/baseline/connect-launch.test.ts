@@ -821,8 +821,7 @@ describe("NELZURI Connect — entrada a Cumple", () => {
     assert.match(callback, /audience: "cumple"/);
     assert.match(callback, /authorization/);
     assert.doesNotMatch(callback, /domain:/);
-    assert.match(callback, /\/api\/connect\/exchange/);
-    assert.doesNotMatch(callback, /mongoLaunchCodeStore|readConnectAccess/);
+    assert.match(callback, /redeemLaunchCode/);
     const exchange = readFileSync(resolve("src/app/api/connect/exchange/route.ts"), "utf8");
     assert.match(exchange, /authorization/i);
     assert.match(exchange, /readPreviousConnectSecret/);
@@ -837,6 +836,8 @@ describe("NELZURI Connect — entrada a Cumple", () => {
     assert.match(secret, /server-only/);
     assert.match(secret, /CONNECT_EXCHANGE_SECRET_PREVIOUS/);
     for (const file of [
+      "src/components/desktop/MentorDesktop.tsx",
+      "src/components/desktop/EscritorioReturn.tsx",
       "src/lib/connect/policy.ts",
       "src/lib/connect/secret-policy.ts",
       "src/components/sites/cumple/CumpleShell.tsx",

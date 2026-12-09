@@ -6,7 +6,6 @@ import type { AuthContext } from "@/types/identity";
 import type { PermissionId } from "@/core/identity/permissions/registry";
 import { authorize } from "@/core/identity/policies/engine";
 import { PLATFORM_DISPLAY_NAME } from "@/core/branding/display";
-import { decideNelzuriPermission, readsLocalIdentity } from "@/lib/identity/nelzuri-authority";
 
 async function resolveSessionPermissions(
   tenantId: string,
@@ -53,10 +52,8 @@ async function loadRequiredAuthContext(
   }
 
   const activeTenantId = loaded.session.tenantId?.trim() ?? "";
-  const fromNelzuri = loaded.source === "nelzuri";
-  const permissions = fromNelzuri
-    ? loaded.permissions
-    : loaded.membership && activeTenantId
+  const permissions =
+    loaded.membership && activeTenantId
       ? await resolveSessionPermissions(activeTenantId, loaded.membership)
       : [];
 
@@ -70,13 +67,6 @@ async function loadRequiredAuthContext(
     tenantId: activeTenantId,
     platformRoles: readPlatformRoles(loaded.user),
     compatMode: false,
-    ...(fromNelzuri
-      ? {
-          contractedApps: loaded.contractedApps,
-          roleCodes: loaded.roleCodes,
-          roleNames: loaded.roleNames,
-        }
-      : {}),
   };
 }
 
@@ -126,27 +116,6 @@ export async function requirePermission(
   const ctx = await requireSpace();
   if (ctx instanceof NextResponse) return ctx;
 
-  if (!readsLocalIdentity(ctx.session)) {
-    const decision = decideNelzuriPermission({
-      permission,
-      membership: ctx.membership
-        ? {
-            permissionIds: ctx.permissions,
-            authorizedApps: ctx.membership.authorizedApps ?? null,
-            contractedApps: [...(ctx.contractedApps ?? [])],
-          }
-        : null,
-    });
-    if (!decision.ok) {
-      const error =
-        decision.reason === "no_key"
-          ? `No autorizado para ${PLATFORM_DISPLAY_NAME} en este Espacio.`
-          : `Permiso denegado: ${permission}`;
-      return NextResponse.json({ ok: false, error }, { status: 403 });
-    }
-    return ctx;
-  }
-
   // Llave de Growth OS: permisos growth.* no bastan sin autorización de aplicación.
   if (typeof permission === "string" && permission.startsWith("growth.")) {
     const { hasAppKey } = await import("@/lib/desktop/app-access");
@@ -181,21 +150,6 @@ export async function requireRole(roleNameOrCode: string): Promise<AuthContext |
     return NextResponse.json({ ok: false, error: "Sin membresía activa." }, { status: 403 });
   }
 
-  if (!readsLocalIdentity(ctx.session)) {
-    const { resolveRoleCode } = await import("@/core/identity/roles/codes");
-    const expectedCode = resolveRoleCode(roleNameOrCode);
-    const hasRole =
-      (ctx.roleCodes ?? []).some((code) => expectedCode !== null && code === expectedCode) ||
-      (ctx.roleNames ?? []).includes(roleNameOrCode);
-    if (!hasRole) {
-      return NextResponse.json(
-        { ok: false, error: `Rol requerido: ${roleNameOrCode}` },
-        { status: 403 }
-      );
-    }
-    return ctx;
-  }
-
   const { findRolesByIds, getRoleCode } = await import("@/lib/identity/roles");
   const { resolveRoleCode } = await import("@/core/identity/roles/codes");
   const roles = await findRolesByIds(ctx.tenantId, ctx.membership.roleIds);
@@ -227,17 +181,6 @@ export async function requireOwner(): Promise<AuthContext | NextResponse> {
 
   if (!ctx.membership) {
     return NextResponse.json({ ok: false, error: "Sin membresía activa." }, { status: 403 });
-  }
-
-  if (!readsLocalIdentity(ctx.session)) {
-    const { ROLE_CODES } = await import("@/core/identity/roles/codes");
-    if (!(ctx.roleCodes ?? []).includes(ROLE_CODES.SUPER_ADMIN)) {
-      return NextResponse.json(
-        { ok: false, error: "Se requiere rol Super Admin." },
-        { status: 403 }
-      );
-    }
-    return ctx;
   }
 
   const { getCallerRoleCode } = await import("@/lib/identity/roles");

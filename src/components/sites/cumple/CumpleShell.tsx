@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { headers } from "next/headers";
-import { EscritorioReturn } from "@/components/sites/cumple/EscritorioReturn";
-import { nelzuriEscritorioUrl } from "@/lib/nelzuri-app";
+import { EscritorioReturn } from "@/components/desktop/EscritorioReturn";
 import { caveat, montserrat } from "@/components/sites/cumple/fonts";
 import { AsesorChat } from "@/components/sites/cumple/asesor-chat";
 import { CumpleFooter } from "@/components/sites/cumple/CumpleFooter";
@@ -23,10 +22,7 @@ export async function CumpleShell({
   const host = headerList.get("x-forwarded-host") ?? headerList.get("host");
   const nonce = headerList.get("x-nonce") ?? undefined;
   const deskOrigin = deskOriginFromEnv();
-  const href =
-    nelzuriEscritorioUrl() ??
-    escritorioReturnHref(publicOriginFromHost(host) ?? "", deskOrigin);
-  const deskHref = href.startsWith("http") ? href : null;
+  const href = escritorioReturnHref(publicOriginFromHost(host) ?? "", deskOrigin);
   return (
     <div
       className={`cumple-site min-h-screen ${montserrat.variable} ${caveat.variable}`}
@@ -34,7 +30,7 @@ export async function CumpleShell({
       data-motion={motion ? "on" : "off"}
       suppressHydrationWarning
     >
-      <EscritorioReturn href={deskHref} />
+      <EscritorioReturn href={href} deskOrigin={deskOrigin} />
       <script nonce={nonce} dangerouslySetInnerHTML={{ __html: themeScript }} />
       <SiteHeader />
       {children}

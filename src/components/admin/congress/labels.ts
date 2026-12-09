@@ -213,11 +213,11 @@ export function contributionStatusLabel(
 export function lodgingLabel(state: LodgingUiState): string {
   switch (state.status) {
     case "unknown":
-      return "Sin dato";
+      return "Por confirmar";
     case "none":
       return "No requiere";
     case "unassigned":
-      return "Por confirmar";
+      return "Sin asignar";
     case "assigned":
       return "Asignado";
     case "confirmed":
@@ -230,7 +230,7 @@ export function lodgingLabel(state: LodgingUiState): string {
 export function lodgingPendingReasonLabel(reason: string | undefined): string {
   switch (reason) {
     case "unknown":
-      return "";
+      return "Desconocido";
     case "unassigned":
       return "Solicitado sin asignar";
     case "unconfirmed":

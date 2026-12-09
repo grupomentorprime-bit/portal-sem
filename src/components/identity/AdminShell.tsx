@@ -21,7 +21,6 @@ interface AdminShellProps {
   enabledAppIds?: string[] | null;
   showCongressVarones?: boolean;
   shellScope?: { growthOs: boolean; opened: readonly string[] } | null;
-  escritorioHref?: string | null;
 }
 
 export function AdminShell({
@@ -36,7 +35,6 @@ export function AdminShell({
   enabledAppIds = null,
   showCongressVarones = false,
   shellScope = null,
-  escritorioHref = null,
 }: AdminShellProps) {
   const pathname = usePathname();
   const hideChrome = pathname === "/admin/login";
@@ -58,7 +56,6 @@ export function AdminShell({
         enabledAppIds={enabledAppIds}
         showCongressVarones={showCongressVarones}
         shellScope={shellScope}
-        escritorioHref={escritorioHref}
       >
         {children}
       </AdminShellV2>

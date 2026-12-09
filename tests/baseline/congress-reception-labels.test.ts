@@ -10,8 +10,6 @@ import {
 import {
   formatClp,
   groupRosterStatusText,
-  lodgingLabel,
-  lodgingPendingReasonLabel,
 } from "../../src/components/admin/congress/labels";
 import {
   countsAsPendingVerification,
@@ -291,14 +289,8 @@ describe("lodging ui status", () => {
 
   it("filtro pendiente distingue motivos y rechaza none con asignación", () => {
     const u = resolveLodgingUiState({ lodgingNeed: "unknown", assignment: null });
-    assert.equal(isLodgingPending(u), false);
-    assert.equal(u.pendingReason, undefined);
-    assert.equal(lodgingLabel(u), "Sin dato");
-    assert.equal(lodgingPendingReasonLabel(u.pendingReason), "");
-    const asked = resolveLodgingUiState({ lodgingNeed: "requested", assignment: null });
-    assert.equal(isLodgingPending(asked), true);
-    assert.equal(asked.pendingReason, "unassigned");
-    assert.equal(lodgingLabel(asked), "Por confirmar");
+    assert.equal(isLodgingPending(u), true);
+    assert.equal(u.pendingReason, "unknown");
     const a = resolveLodgingUiState({
       lodgingNeed: "requested",
       assignment: { status: "assigned", confirmed: false },

@@ -62,13 +62,11 @@ export function PlatformShell({
   userName,
   roleLabel,
   showUsers = false,
-  escritorioHref = null,
 }: {
   children: React.ReactNode;
   userName: string;
   roleLabel: string;
   showUsers?: boolean;
-  escritorioHref?: string | null;
 }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -126,15 +124,13 @@ export function PlatformShell({
             className="flex flex-1 flex-col gap-1 px-2.5"
             aria-label={`${PLATFORM_DISPLAY_NAME} plataforma`}
           >
-            {escritorioHref ? (
-              <SidebarLink
-                href={escritorioHref}
-                active={false}
-                icon={<Monitor className="h-4 w-4" aria-hidden />}
-              >
-                Escritorio
-              </SidebarLink>
-            ) : null}
+            <SidebarLink
+              href="/escritorio"
+              active={false}
+              icon={<Monitor className="h-4 w-4" aria-hidden />}
+            >
+              Escritorio
+            </SidebarLink>
             <SidebarLink
               href={PLATFORM_ADMIN_HOME}
               active={onHome}
@@ -228,11 +224,9 @@ export function PlatformShell({
                 className="flex min-w-0 items-center gap-3 text-sm md:hidden"
                 aria-label="Navegación móvil"
               >
-                {escritorioHref ? (
-                  <a href={escritorioHref} className="font-medium text-muted">
-                    Escritorio
-                  </a>
-                ) : null}
+                <Link href="/escritorio" className="font-medium text-muted">
+                  Escritorio
+                </Link>
                 <Link
                   href={PLATFORM_ADMIN_HOME}
                   className={cn(
@@ -258,14 +252,12 @@ export function PlatformShell({
                 ) : null}
               </nav>
 
-              {escritorioHref ? (
-                <a
-                  href={escritorioHref}
-                  className="hidden shrink-0 text-[13px] font-medium text-[var(--gray-700)] hover:text-[var(--gray-900)] md:inline"
-                >
-                  Escritorio
-                </a>
-              ) : null}
+              <Link
+                href="/escritorio"
+                className="hidden shrink-0 text-[13px] font-medium text-[var(--gray-700)] hover:text-[var(--gray-900)] md:inline"
+              >
+                Escritorio
+              </Link>
               <div className="ml-auto flex shrink-0 items-center gap-2">
                 <Link
                   href="/admin/settings/help"

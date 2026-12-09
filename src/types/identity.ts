@@ -125,11 +125,6 @@ export interface IdentitySession {
    * `cumple` solo reconoce el host de Cumple y no abre el escritorio ni el admin.
    */
   audience?: "desk" | "cumple";
-  /**
-   * Ausente: persona y membresía se leen en la base del portal.
-   * `nelzuri`: cada request las lee en NELZURI. La cookie sigue siendo el id de esta sesión.
-   */
-  authority?: "nelzuri";
   ip?: string;
   userAgent?: string;
   createdAt: string;
@@ -157,8 +152,6 @@ export interface IdentityInvitation {
   email: string;
   displayName: string;
   roleIds: string[];
-  /** Código que NELZURI autoriza al aceptar. Las invitaciones antiguas solo traen `roleIds`. */
-  roleCode?: string;
   /** Llaves a copiar en la membresía al aceptar (solo dentro del techo). */
   authorizedApps?: Array<"growth-os" | "cumple" | "aprende-hoy" | "rrhh">;
   /** Si viene, al aceptar se autoriza ese alcance. Ausente = membresía del Espacio completo. */
@@ -180,9 +173,5 @@ export interface AuthContext {
   tenantId: string;
   /** Copia de `user.platformRoles` cuando el contexto viene de sesión. */
   platformRoles?: Array<"platform_owner" | "platform_operator">;
-  /** Solo sesiones `authority: "nelzuri"`. El plan y los roles vienen de esa lectura. */
-  contractedApps?: readonly string[];
-  roleCodes?: string[];
-  roleNames?: string[];
   compatMode: boolean;
 }

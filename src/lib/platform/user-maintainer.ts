@@ -6,9 +6,10 @@ import { PLATFORM_ROLE_CODES, type PlatformRoleCode } from "@/core/identity/plat
 import type { PortalRoleCode } from "@/core/identity/roles/codes";
 import { getDatabase } from "@/lib/mongodb";
 import { createMembership } from "@/lib/identity/memberships";
-import { findRoleByCode } from "@/lib/identity/roles";
+import { ensureTenantRoles, findRoleByCode } from "@/lib/identity/roles";
 import { createUser, findUserByEmail, findUserById } from "@/lib/identity/users";
-import type { IdentityUser } from "@/types/identity";
+import { generateId } from "@/core/identity/auth/crypto";
+import type { IdentityCredential, IdentityUser } from "@/types/identity";
 import {
   deleteKeycloakUserByEmail,
   setKeycloakPasswordForInvite,
@@ -144,6 +145,7 @@ export async function createMaintainedUser(input: {
 
   let roleId: string | null = null;
   if (needsSpace) {
+    await ensureTenantRoles(tenantId);
     const role = await findRoleByCode(tenantId, input.profile as PortalRoleCode);
     if (!role) throw new Error("Ese perfil no existe en el Espacio.");
     roleId = String(role._id);
@@ -228,6 +230,29 @@ export async function resendMaintainedUserAccess(input: {
   });
   if (!keycloak.ok) {
     throw new Error(keycloak.error);
+  }
+
+  const db = await getDatabase();
+  const now = new Date().toISOString();
+  const passwordHash = await hashPassword(plain);
+  const credentials = db.collection<IdentityCredential>("identity_credentials");
+  const existing = await credentials.findOne({ userId: user._id, provider: "email" });
+  if (existing) {
+    await credentials.updateOne(
+      { _id: existing._id },
+      { $set: { passwordHash, updatedAt: now } }
+    );
+  } else {
+    const credential: IdentityCredential = {
+      _id: generateId("cred"),
+      userId: user._id,
+      provider: "email",
+      providerUserId: user.email,
+      passwordHash,
+      createdAt: now,
+      updatedAt: now,
+    };
+    await credentials.insertOne(credential);
   }
 
   await writeAudit({

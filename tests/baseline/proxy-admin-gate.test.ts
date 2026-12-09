@@ -3,13 +3,6 @@ import { describe, it } from "node:test";
 import { NextRequest } from "next/server";
 import { proxy } from "../../src/proxy";
 import { SESSION_COOKIE } from "../../src/core/identity/auth/config";
-import { sealSessionId } from "../../src/lib/identity/session-cookie";
-
-process.env.SESSION_SECRET = "synthetic-session-secret-corte-c";
-
-function sessionCookie(id = "sess-test"): string {
-  return `${SESSION_COOKIE}=${sealSessionId(id, process.env.SESSION_SECRET!)}`;
-}
 
 function makeRequest(
   path: string,
@@ -43,20 +36,20 @@ describe("OT-GROWTH-TEST-001 — gate admin sin sesión", () => {
   });
 
   it("permite /admin con cookie ah_session presente", () => {
-    const res = proxy(makeRequest("/admin/pages", sessionCookie()));
+    const res = proxy(makeRequest("/admin/pages", `${SESSION_COOKIE}=sess-test`));
     assert.equal(res.status, 200);
   });
 
-  it("redirige /escritorio al admin cuando NELZURI no tiene URL", () => {
+  it("redirige /escritorio a /login cuando no hay cookie", () => {
     const res = proxy(makeRequest("/escritorio"));
     assert.equal(res.status, 307);
-    assert.equal(new URL(res.headers.get("location")!).pathname, "/admin");
+    assert.equal(new URL(res.headers.get("location")!).pathname, "/login");
+    assert.equal(new URL(res.headers.get("location")!).searchParams.get("next"), "/escritorio");
   });
 
-  it("redirige /escritorio al admin aunque haya cookie", () => {
+  it("permite /escritorio con cookie de sesión", () => {
     const res = proxy(makeRequest("/escritorio", `${SESSION_COOKIE}=sess-test`));
-    assert.equal(res.status, 307);
-    assert.equal(new URL(res.headers.get("location")!).pathname, "/admin");
+    assert.equal(res.status, 200);
   });
 
   it("no exige sesión en rutas públicas del portal del Espacio", () => {
@@ -115,8 +108,7 @@ describe("Host de plataforma — entrada Growth OS", () => {
       assert.equal(programas.status, 307);
       assert.equal(new URL(programas.headers.get("location")!).pathname, "/");
       const desk = proxy(makeRequest("/escritorio", `${SESSION_COOKIE}=sess-test`, platformOrigin));
-      assert.equal(desk.status, 307);
-      assert.equal(new URL(desk.headers.get("location")!).pathname, "/admin");
+      assert.equal(desk.status, 200);
     });
   });
 

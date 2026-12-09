@@ -10,7 +10,6 @@ import { PlatformShell } from "@/components/platform/PlatformShell";
 import { ProductAuthFrame } from "@/components/product";
 import { Button } from "@/components/ui/button";
 import { labelPlatformRole } from "@/lib/platform/space-labels";
-import { nelzuriEscritorioUrl } from "@/lib/nelzuri-app";
 
 export const dynamic = "force-dynamic";
 
@@ -65,7 +64,6 @@ export default async function PlatformLayout({
       userName={userName}
       roleLabel={roleLabel}
       showUsers={roles.includes(PLATFORM_ROLE_CODES.OWNER)}
-      escritorioHref={nelzuriEscritorioUrl()}
     >
       {children}
     </PlatformShell>

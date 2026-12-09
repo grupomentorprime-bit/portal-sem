@@ -2,7 +2,7 @@ import "server-only";
 
 import type { KeycloakUserInfo } from "@/core/identity/auth/keycloak";
 import { ROLE_CODES, resolveRoleCode, type RoleCode } from "@/core/identity/roles/codes";
-import { findRoleByCode } from "@/lib/identity/roles";
+import { ensureTenantRoles, findRoleByCode } from "@/lib/identity/roles";
 
 const IGNORED_REALM_ROLES = new Set([
   "offline_access",
@@ -120,6 +120,7 @@ export async function resolveCmsRoleIdsFromKeycloak(
 ): Promise<string[]> {
   if (!realmRoles.length) return [];
 
+  await ensureTenantRoles(tenantId);
   const roleIds: string[] = [];
 
   for (const keycloakRole of realmRoles) {

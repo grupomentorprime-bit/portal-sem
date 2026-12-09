@@ -1140,7 +1140,7 @@ export function LodgingOpsView({
                       {reg.churchName} · {formatZoneLabel(reg.zoneId)} ·{" "}
                       {lodgingLabel(state)}
                       {state.pendingReason === "unknown"
-                        ? ""
+                        ? " (necesidad por confirmar)"
                         : state.pendingReason === "unassigned"
                           ? " (sin hogar)"
                           : state.pendingReason === "unconfirmed"

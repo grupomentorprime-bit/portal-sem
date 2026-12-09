@@ -10,7 +10,6 @@ export async function activeDepartmentName(input: {
   tenantId: string;
   roleCodes: readonly string[];
   unitAccess?: UnitAccess | null;
-  units?: readonly { tenantId?: string; unitId: string; name: string; status?: string }[];
 }): Promise<string> {
   const tenantId = input.tenantId.trim();
   if (!tenantId) return "";
@@ -20,10 +19,6 @@ export async function activeDepartmentName(input: {
     unitAccess: input.unitAccess,
   });
   if (!unitIds.length) return "";
-  const delivered = (input.units ?? []).filter((unit) => !unit.tenantId || unit.tenantId === tenantId);
-  if (unitIds.every((id) => delivered.some((unit) => unit.unitId === id))) {
-    return departmentPlaceName({ unitIds, units: delivered });
-  }
   const units = await listOrgUnits(await getDatabase(), tenantId);
   return departmentPlaceName({ unitIds, units });
 }

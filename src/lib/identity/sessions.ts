@@ -8,37 +8,10 @@ import type {
   IdentitySession,
   IdentityUser,
 } from "@/types/identity";
-import { SESSION_COOKIE, getSessionSecret, isSecureCookieFromHeaders } from "@/core/identity/auth/config";
+import { SESSION_COOKIE, isSecureCookieFromHeaders } from "@/core/identity/auth/config";
 import { generateId } from "@/core/identity/auth/crypto";
-import {
-  openSessionCookie,
-  sealSessionId,
-  unsignedSessionCookieMode,
-} from "@/lib/identity/session-cookie";
 import { allowedCumpleBase } from "@/lib/connect/desk";
 import { growthSessionAllowed, isCumpleRequestHost } from "@/lib/connect/policy";
-import { readNelzuriAuthority } from "@/lib/identity/nelzuri-authority-client";
-import {
-  decideUnmarkedSession,
-  materializeNelzuriSession,
-  readsLocalIdentity,
-  type NelzuriAuthorityMembership,
-  type NelzuriAuthorityUnit,
-  type NelzuriSessionView,
-} from "@/lib/identity/nelzuri-authority";
-
-export type LoadedSession = {
-  session: IdentitySession;
-  user: IdentityUser;
-  membership: IdentityMembership | null;
-  source: "local" | "nelzuri";
-  permissions: string[];
-  roleCodes: string[];
-  roleNames: string[];
-  spaces: Array<{ tenantId: string; name: string }>;
-  contractedApps: string[];
-  units: NelzuriAuthorityUnit[];
-};
 
 export async function createSession(input: {
   userId: string;
@@ -46,7 +19,6 @@ export async function createSession(input: {
   ip?: string;
   userAgent?: string;
   audience?: IdentitySession["audience"];
-  authority?: IdentitySession["authority"];
 }): Promise<IdentitySession> {
   const db = await getDatabase();
   const now = new Date().toISOString();
@@ -63,7 +35,6 @@ export async function createSession(input: {
     expiresAt: expires.toISOString(),
     lastActivity: now,
     ...(input.audience ? { audience: input.audience } : {}),
-    ...(input.authority === "nelzuri" ? { authority: "nelzuri" as const } : {}),
   };
 
   await db.collection<IdentitySession>("identity_sessions").insertOne(session);
@@ -121,7 +92,7 @@ export async function reconcileSessionsAfterSpaceAccessRemoved(
 export async function setSessionCookie(sessionId: string): Promise<void> {
   const jar = await cookies();
   const h = await headers();
-  jar.set(SESSION_COOKIE, sealSessionId(sessionId, getSessionSecret()), {
+  jar.set(SESSION_COOKIE, sessionId, {
     httpOnly: true,
     secure: isSecureCookieFromHeaders(h),
     sameSite: "lax",
@@ -137,8 +108,7 @@ export async function clearSessionCookie(): Promise<void> {
 
 export async function getSessionIdFromCookie(): Promise<string | null> {
   const jar = await cookies();
-  const secret = process.env.SESSION_SECRET?.trim() ?? "";
-  return openSessionCookie(jar.get(SESSION_COOKIE)?.value, secret, unsignedSessionCookieMode());
+  return jar.get(SESSION_COOKIE)?.value ?? null;
 }
 
 export async function getRequestMeta(): Promise<{ ip?: string; userAgent?: string }> {
@@ -157,78 +127,11 @@ async function touchSessionIfStale(session: IdentitySession): Promise<void> {
   await touchSession(session._id);
 }
 
-function userFromAuthority(
-  person: { id: string; email: string; displayName: string; status: IdentityUser["status"]; platformRoles?: IdentityUser["platformRoles"] },
-  session: IdentitySession
-): IdentityUser {
-  return {
-    _id: person.id,
-    email: person.email,
-    emailVerified: false,
-    displayName: person.displayName,
-    status: person.status,
-    ...(person.platformRoles ? { platformRoles: person.platformRoles } : {}),
-    createdAt: session.createdAt,
-    updatedAt: session.lastActivity,
-  };
-}
-
-function membershipFromAuthority(
-  membership: NelzuriAuthorityMembership,
-  userId: string
-): IdentityMembership {
-  return {
-    _id: membership.id,
-    tenantId: membership.tenantId,
-    userId,
-    roleIds: [...membership.roleIds],
-    status: "active",
-    ...(membership.authorizedApps != null ? { authorizedApps: membership.authorizedApps } : {}),
-    ...(membership.unitAccess ? { unitAccess: membership.unitAccess } : {}),
-    ...(membership.studentAffairsScope ? { studentAffairsScope: membership.studentAffairsScope } : {}),
-    joinedAt: membership.joinedAt,
-    createdAt: membership.joinedAt,
-    updatedAt: membership.joinedAt,
-  };
-}
-
-/** Vista de la petición. No se guarda: el documento conserva su `authority` tal como estaba. */
-function presentCentralSession(session: IdentitySession): IdentitySession {
-  if (session.authority === "nelzuri") return session;
-  return { ...session, authority: "nelzuri" };
-}
-
-async function finishNelzuriLoad(
-  session: IdentitySession,
-  view: Extract<NelzuriSessionView, { ok: true }>
-): Promise<LoadedSession> {
-  let current = session;
-  if (view.recovered) {
-    const { updateSessionActiveTenant } = await import("@/lib/identity/active-space");
-    const updated = await updateSessionActiveTenant(session._id, view.tenantId);
-    current = updated ?? { ...session, tenantId: view.tenantId };
-  }
-  await touchSessionIfStale(current);
-
-  const membership = view.membership
-    ? membershipFromAuthority(view.membership, current.userId)
-    : null;
-
-  return {
-    session: presentCentralSession(current),
-    user: userFromAuthority(view.user, current),
-    membership,
-    source: "nelzuri",
-    permissions: view.permissions,
-    roleCodes: view.roleCodes,
-    roleNames: view.roleNames,
-    spaces: view.spaces,
-    contractedApps: view.contractedApps,
-    units: view.units,
-  };
-}
-
-export const loadSessionContext = cache(async (): Promise<LoadedSession | null> => {
+export const loadSessionContext = cache(async (): Promise<{
+  session: IdentitySession;
+  user: IdentityUser;
+  membership: IdentityMembership | null;
+} | null> => {
   const sessionId = await getSessionIdFromCookie();
   if (!sessionId) return null;
 
@@ -241,22 +144,21 @@ export const loadSessionContext = cache(async (): Promise<LoadedSession | null> 
   const hostIsCumple = isCumpleRequestHost(host, base) || isCumpleRequestHost(host, null);
   if (!growthSessionAllowed({ audience: session.audience, hostIsCumple })) return null;
 
-  const authority = await readNelzuriAuthority(session.userId);
-  if (readsLocalIdentity(session)) {
-    const decision = decideUnmarkedSession({
-      userId: session.userId,
-      sessionTenantId: session.tenantId,
-      authority,
-    });
-    if (decision.action === "reauthenticate") return null;
-    return finishNelzuriLoad(session, decision.view);
-  }
-
-  const view = materializeNelzuriSession({
-    userId: session.userId,
-    sessionTenantId: session.tenantId,
-    authority,
+  const db = await getDatabase();
+  const user = await db.collection<IdentityUser>("identity_users").findOne({
+    _id: session.userId,
+    status: "active",
   });
-  if (!view.ok) return null;
-  return finishNelzuriLoad(session, view);
+  if (!user) return null;
+
+  // SAAS-005: activeTenantId = session.tenantId; recupera si la membresía caducó.
+  const { reconcileSessionActiveTenant } = await import("@/lib/identity/active-space");
+  const reconciled = await reconcileSessionActiveTenant(session);
+
+  await touchSessionIfStale(reconciled.session);
+  return {
+    session: reconciled.session,
+    user,
+    membership: reconciled.membership,
+  };
 });

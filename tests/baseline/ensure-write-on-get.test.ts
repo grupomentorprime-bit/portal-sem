@@ -73,14 +73,9 @@ describe("OT-GROWTH-SAAS-004 — GET sin escritura ensure*", () => {
     assert.match(src, /insertMany\(toInsert\)/);
   });
 
-  it("el login ya no siembra roles locales al entrar", () => {
-    assert.equal(read("src/core/identity/auth/login.ts").includes("ensureTenantRoles"), false);
-    assert.equal(read("src/lib/identity/keycloak-access.ts").includes("ensureTenantRoles"), false);
-    assert.equal(read("src/app/admin/layout.tsx").includes("ensureTenantRoles"), false);
-    assert.equal(
-      read("src/app/admin/portal/congreso-varones/page.tsx").includes("ensureTenantRoles"),
-      false
-    );
+  it("login / keycloak siguen inicializando roles explícitamente", () => {
+    assert.ok(read("src/core/identity/auth/login.ts").includes("ensureTenantRoles"));
+    assert.ok(read("src/lib/identity/keycloak-access.ts").includes("ensureTenantRoles"));
   });
 
   it("listado público de forms GET no siembra defaults (seed solo en POST)", () => {

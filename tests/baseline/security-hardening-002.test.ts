@@ -15,9 +15,6 @@ import {
 } from "../../src/core/security/http-headers";
 import { proxy } from "../../src/proxy";
 import { SESSION_COOKIE } from "../../src/core/identity/auth/config";
-import { sealSessionId } from "../../src/lib/identity/session-cookie";
-
-process.env.SESSION_SECRET = process.env.SESSION_SECRET || "synthetic-session-secret-corte-c";
 
 function readSrc(rel: string): string {
   return readFileSync(resolve(process.cwd(), rel), "utf8");
@@ -119,10 +116,7 @@ describe("OT-GROWTH-SECURITY-HARDENING-002 — no-store selectivo", () => {
     assert.equal(admin.headers.get("cache-control"), PRIVATE_CACHE_CONTROL);
 
     const platform = proxy(
-      makeRequest(
-        "/platform",
-        `${SESSION_COOKIE}=${sealSessionId("sess-test", process.env.SESSION_SECRET!)}`
-      )
+      makeRequest("/platform", `${SESSION_COOKIE}=sess-test`)
     );
     assert.equal(platform.headers.get("cache-control"), PRIVATE_CACHE_CONTROL);
 

@@ -1,14 +1,29 @@
 import { NextResponse } from "next/server";
 import { isEmailAuthEnabled } from "@/core/identity/auth/config";
+import { getActiveTenantId, registerWithEmail } from "@/core/identity";
+import { getDatabase } from "@/lib/mongodb";
 import { PLATFORM_DISPLAY_NAME } from "@/core/branding/display";
 import { publicInternalError } from "@/core/security/public-error";
-import { writeNelzuriIdentity } from "@/lib/identity/nelzuri-identity-client";
 
 export async function POST(request: Request) {
   try {
     if (!isEmailAuthEnabled()) {
       return NextResponse.json(
         { ok: false, error: `El registro local está deshabilitado. Usa tu cuenta de ${PLATFORM_DISPLAY_NAME}.` },
+        { status: 403 }
+      );
+    }
+
+    const tenantId = await getActiveTenantId();
+    if (!tenantId) {
+      return NextResponse.json({ ok: false, error: "Tenant no configurado." }, { status: 503 });
+    }
+
+    const db = await getDatabase();
+    const userCount = await db.collection("identity_users").countDocuments();
+    if (userCount > 0) {
+      return NextResponse.json(
+        { ok: false, error: "Registro deshabilitado. Solicite una invitación." },
         { status: 403 }
       );
     }
@@ -26,35 +41,23 @@ export async function POST(request: Request) {
       );
     }
 
-    const result = await writeNelzuriIdentity({
-      op: "user.create",
-      actorUserId: "",
+    const result = await registerWithEmail({
       email: body.email,
       password: body.password,
       displayName: body.displayName,
-      profile: "platform_owner",
+      tenantId,
     });
 
-    if (!result.ok || !result.userId) {
-      const status = result.reason === "forbidden" ? 403 : result.status || 400;
-      return NextResponse.json(
-        {
-          ok: false,
-          error:
-            result.reason === "forbidden"
-              ? "Registro deshabilitado. Solicite una invitación."
-              : "No se pudo crear la cuenta.",
-        },
-        { status }
-      );
+    if (!result.ok) {
+      return NextResponse.json({ ok: false, error: result.error }, { status: 400 });
     }
 
     return NextResponse.json({
       ok: true,
       user: {
-        id: result.userId,
-        email: result.email ?? body.email,
-        displayName: body.displayName,
+        id: result.user._id,
+        email: result.user.email,
+        displayName: result.user.displayName,
       },
     });
   } catch (error) {

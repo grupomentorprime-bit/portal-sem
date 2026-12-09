@@ -1,12 +1,10 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { SESSION_COOKIE } from "@/core/identity/auth/config";
-import { openSessionCookie, unsignedSessionCookieMode } from "@/lib/identity/session-cookie";
 import { applyPrivateNoStoreHeader, buildContentSecurityPolicy } from "@/core/security/http-headers";
 import { isPlatformOriginHost, resolveRequestHost } from "@/core/tenant/hosts";
 import { publicRedirectUrl } from "@/core/identity/auth/public-origin";
 import { toGrowthLoginPath } from "@/lib/identity/login-route";
-import { nelzuriEscritorioUrl } from "@/lib/nelzuri-app";
 
 function requestNonce(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
@@ -54,6 +52,7 @@ function isPlatformProductPath(pathname: string): boolean {
     pathname.startsWith("/login/") ||
     pathname === "/robots.txt" ||
     pathname === "/sitemap.xml" ||
+    pathname === "/escritorio" ||
     pathname.startsWith("/dev")
   );
 }
@@ -65,11 +64,6 @@ export function proxy(request: NextRequest) {
   const csp = buildContentSecurityPolicy(process.env, { nonce });
   const next = () => continueWithPathname(request, nonce, csp);
   const redirect = (url: URL) => withDocumentHeaders(NextResponse.redirect(url), pathname, csp);
-
-  if (pathname === "/escritorio" || pathname.startsWith("/escritorio/")) {
-    const desk = nelzuriEscritorioUrl();
-    return redirect(desk ? new URL(desk) : publicRedirectUrl(request, "/admin"));
-  }
 
   if (isPlatformOriginHost(host) && !isPlatformProductPath(pathname)) {
     if (pathname === "/" || pathname === "/ayuda") {
@@ -87,7 +81,8 @@ export function proxy(request: NextRequest) {
   const isProtected =
     pathname.startsWith("/admin") ||
     pathname.startsWith("/internal") ||
-    pathname.startsWith("/platform");
+    pathname.startsWith("/platform") ||
+    pathname === "/escritorio";
 
   if (!isProtected) {
     return next();
@@ -104,11 +99,7 @@ export function proxy(request: NextRequest) {
     return redirect(loginUrl);
   }
 
-  const sessionId = openSessionCookie(
-    request.cookies.get(SESSION_COOKIE)?.value,
-    process.env.SESSION_SECRET?.trim() ?? "",
-    unsignedSessionCookieMode()
-  );
+  const sessionId = request.cookies.get(SESSION_COOKIE)?.value;
   if (!sessionId) {
     const loginUrl = publicRedirectUrl(request, "/login");
     loginUrl.searchParams.set("next", pathname);

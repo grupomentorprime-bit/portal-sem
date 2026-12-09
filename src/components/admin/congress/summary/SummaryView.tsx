@@ -260,7 +260,7 @@ export function SummaryView({
 
         <Section
           title="Alojamiento"
-          description="Sin dato no es una cama pendiente. El filtro cuenta quien pidió cama y quien está asignado sin confirmar."
+          description="Estados por persona; pendientes incluyen desconocido, sin asignar y sin confirmar."
         >
           <div className="rounded-md border border-border bg-white px-3">
             <StatRow label={lodgingLabel({ status: "unknown" })} value={lodging.unknown} />

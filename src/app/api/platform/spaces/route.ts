@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import { requirePlatformOperator } from "@/core/identity";
-import { writeNelzuriIdentity } from "@/lib/identity/nelzuri-identity-client";
 import { listPlatformSpaces } from "@/lib/platform/spaces";
+import {
+  CreatePlatformSpaceError,
+  createPlatformSpace,
+} from "@/lib/platform/create-space";
 
 /**
  * Catálogo global de Espacios (Growth OS Platform Admin).
@@ -33,35 +36,31 @@ export async function POST(request: Request) {
 
   try {
     const body = (await request.json()) as Record<string, unknown>;
-    const written = await writeNelzuriIdentity({
-      op: "space.create",
-      actorUserId: ctx.user._id,
-      name: typeof body.name === "string" ? body.name : "",
-      slug: typeof body.slug === "string" ? body.slug : "",
-      type: typeof body.type === "string" ? body.type : "",
-      host: typeof body.host === "string" ? body.host : "",
-      siteName: typeof body.siteName === "string" ? body.siteName : null,
-      ownerEmail: typeof body.ownerEmail === "string" ? body.ownerEmail : null,
-    });
-    if (!written.ok || !written.tenantId) {
-      const status = written.status === 401 || written.status === 403 ? 403 : written.status || 400;
-      return NextResponse.json(
-        { ok: false, error: "No se pudo crear el Espacio.", reason: written.reason ?? "denied" },
-        { status }
-      );
-    }
+    const space = await createPlatformSpace(
+      {
+        name: typeof body.name === "string" ? body.name : "",
+        slug: typeof body.slug === "string" ? body.slug : "",
+        type: typeof body.type === "string" ? body.type : "",
+        host: typeof body.host === "string" ? body.host : "",
+        siteName: typeof body.siteName === "string" ? body.siteName : null,
+        ownerEmail:
+          typeof body.ownerEmail === "string" ? body.ownerEmail : null,
+      },
+      ctx.user._id
+    );
 
     return NextResponse.json({
       ok: true,
-      message: written.created ? "Espacio creado" : "Espacio ya existía",
-      space: {
-        tenantId: written.tenantId,
-        name: written.name ?? "",
-        type: written.type ?? "",
-        created: written.created === true,
-      },
+      message: space.created ? "Espacio creado" : "Espacio ya existía",
+      space,
     });
   } catch (error) {
+    if (error instanceof CreatePlatformSpaceError) {
+      return NextResponse.json(
+        { ok: false, error: error.message, code: error.code },
+        { status: error.status }
+      );
+    }
     console.error(error);
     return NextResponse.json(
       { ok: false, error: error instanceof Error ? error.message : "Error desconocido" },

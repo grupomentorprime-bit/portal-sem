@@ -145,8 +145,17 @@ describe("mesa por perfil empresarial", () => {
     assert.throws(() => validateCatalog([pendingWithSector], []), /rubro/);
   });
 
-  it("la lectura del contrato no escribe", () => {
+  it("la mesa lee el perfil y no escribe el contrato", () => {
+    const page = readFileSync(resolve(ROOT, "src/app/escritorio/page.tsx"), "utf8");
+    const desk = readFileSync(resolve(ROOT, "src/components/desktop/MentorDesktop.tsx"), "utf8");
     const store = readFileSync(resolve(ROOT, "src/lib/desktop/store.ts"), "utf8");
+    assert.match(page, /spaceType=\{contract\.spaceType\}/);
+    assert.equal(page.includes("writeSpaceContract"), false);
+    assert.match(desk, /Mis aplicaciones/);
+    assert.match(desk, /Recomendadas/);
+    assert.match(desk, /Explorar catálogo/);
+    assert.match(desk, /desktopBands/);
+    assert.match(desk, /no contrata/);
     assert.match(store, /spaceType:/);
     assert.match(store, /function writeSpaceContract/);
     const reader = store.slice(store.indexOf("export async function readSpaceContract"), store.indexOf("export async function writeSpaceContract"));

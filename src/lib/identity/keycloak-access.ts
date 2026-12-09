@@ -18,7 +18,7 @@ import {
   findMembershipAnyStatus,
   MembershipConflictError,
 } from "@/lib/identity/memberships";
-import { getSuperAdminRole } from "@/lib/identity/roles";
+import { ensureTenantRoles, getSuperAdminRole } from "@/lib/identity/roles";
 import {
   createUser,
   findUserByEmail,
@@ -179,6 +179,7 @@ export async function resolveKeycloakMembership(
     .countDocuments({ tenantId });
 
   if (membershipCount === 0) {
+    await ensureTenantRoles(tenantId);
     const superAdminRole = await getSuperAdminRole(tenantId);
     try {
       return await createMembership({

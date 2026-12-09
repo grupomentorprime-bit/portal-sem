@@ -121,8 +121,8 @@ describe("OT-GROWTH-TEAM-IMPLEMENT-003 — D3 unicidad", () => {
     assert.match(memberships, /11000/);
 
     const accept = readSrc("src/app/api/identity/invitations/[token]/accept/route.ts");
-    assert.match(accept, /grantInvitationAccess/);
-    assert.doesNotMatch(accept, /ensureActiveMembership|createUser|registerWithEmail|createMembership\(/);
+    assert.match(accept, /ensureActiveMembership/);
+    assert.doesNotMatch(accept, /createMembership\(/);
 
     const invitations = readSrc("src/app/api/identity/invitations/route.ts");
     assert.match(invitations, /findMembership\(/);

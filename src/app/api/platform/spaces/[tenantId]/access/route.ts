@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import { requirePlatformOperator } from "@/core/identity";
 import { hasPlatformOwnerCapability } from "@/core/identity/platform/capability";
-import { writeNelzuriIdentity } from "@/lib/identity/nelzuri-identity-client";
+import {
+  grantOperatorSpaceAccess,
+  grantOwnerSpaceAccess,
+  PlatformEnterSpaceError,
+} from "@/lib/platform/enter-space";
 
 interface RouteContext {
   params: Promise<{ tenantId: string }>;
@@ -10,7 +14,6 @@ interface RouteContext {
 /**
  * El superadministrador entra como dueño del Espacio.
  * El operador entra como Soporte. No impersona.
- * La membresía se crea en NELZURI.
  */
 export async function POST(_request: Request, context: RouteContext) {
   const ctx = await requirePlatformOperator();
@@ -20,34 +23,38 @@ export async function POST(_request: Request, context: RouteContext) {
     const { tenantId } = await context.params;
     const decoded = decodeURIComponent(tenantId);
     const asOwner = hasPlatformOwnerCapability(ctx.user);
-    const written = await writeNelzuriIdentity({
-      op: "membership.grant",
-      actorUserId: ctx.user._id,
-      tenantId: decoded,
-      userId: ctx.user._id,
-      roleCode: asOwner ? "super_admin" : "support",
-    });
-    if (!written.ok) {
-      const status = written.reason === "not_found" ? 404 : written.status === 403 ? 403 : 400;
-      return NextResponse.json(
-        { ok: false, error: "No se pudo crear el acceso.", reason: written.reason ?? "denied" },
-        { status }
-      );
-    }
+    const result = asOwner
+      ? await grantOwnerSpaceAccess({
+          tenantId: decoded,
+          ownerUserId: ctx.user._id,
+        })
+      : await grantOperatorSpaceAccess({
+          tenantId: decoded,
+          operatorUserId: ctx.user._id,
+        });
 
     return NextResponse.json({
       ok: true,
-      membershipId: written.membershipId,
-      roleCode: asOwner ? "super_admin" : "support",
+      membershipId: result.membershipId,
+      roleCode: result.roleCode,
       roleLabel: asOwner ? "Super administrador" : "Soporte",
-      created: written.created === true,
-      message: written.created
+      created: result.created,
+      reactivated: result.reactivated,
+      message: result.created
         ? asOwner
           ? "Entras como super administrador."
           : "Acceso de Soporte creado."
-        : "Ya tenías acceso a este Espacio.",
+        : result.reactivated
+          ? "Acceso reactivado."
+          : "Ya tenías acceso a este Espacio.",
     });
   } catch (error) {
+    if (error instanceof PlatformEnterSpaceError) {
+      return NextResponse.json(
+        { ok: false, error: error.message, code: error.code },
+        { status: error.status }
+      );
+    }
     console.error(error);
     return NextResponse.json(
       { ok: false, error: error instanceof Error ? error.message : "Error desconocido" },

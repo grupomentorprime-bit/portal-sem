@@ -390,6 +390,9 @@ describe("capacidades especializadas del escritorio", () => {
       "utf8"
     );
     assert.equal(affairs.includes("@/nelzuri"), false);
+    const desk = readFileSync(resolve(ROOT, "src/app/escritorio/page.tsx"), "utf8");
+    assert.match(desk, /membershipUnitScope/);
+    assert.equal(desk.includes("writeSpaceContract"), false);
   });
 
   it("lee la unidad sintética desde el Mongo aislado y no crea cuentas", async (t) => {

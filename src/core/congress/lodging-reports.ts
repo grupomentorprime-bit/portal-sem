@@ -232,9 +232,9 @@ function pendingCopy(
     };
   }
   if (reason === "unassigned") {
-    return { statusLabel: "Por confirmar", detail: "Pidió cama y aún no tiene hogar" };
+    return { statusLabel: "Sin asignar", detail: "Pidió cama y aún no tiene hogar" };
   }
-  return { statusLabel: "Sin dato", detail: "No hay dato de alojamiento" };
+  return { statusLabel: "Por confirmar", detail: "Necesidad de alojamiento por confirmar" };
 }
 
 export function buildLodgingPendingReport(input: LodgingReportInput): LodgingPendingReport {
