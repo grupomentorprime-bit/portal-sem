@@ -43,10 +43,19 @@ export async function ensureGrowthWhatsAppIndexes(db: Db): Promise<{
 }> {
   const col = db.collection(GROWTH_WHATSAPP_CONNECTIONS_COLLECTION);
 
+  // Índice heredado del proveedor anterior: bloquearía conexiones nuevas.
+  try {
+    await col.dropIndex("phoneNumberId_unique");
+  } catch (error) {
+    const code = (error as { code?: number }).code;
+    if (code !== 26 && code !== 27) throw error;
+  }
+
   const specs: Array<{
     keys: Record<string, 1 | -1>;
     name: string;
     unique?: boolean;
+    sparse?: boolean;
   }> = [
     {
       keys: { tenantId: 1 },
@@ -54,9 +63,10 @@ export async function ensureGrowthWhatsAppIndexes(db: Db): Promise<{
       unique: true,
     },
     {
-      keys: { phoneNumberId: 1 },
-      name: "phoneNumberId_unique",
+      keys: { instanceName: 1 },
+      name: "instanceName_unique",
       unique: true,
+      sparse: true,
     },
   ];
 
@@ -65,6 +75,7 @@ export async function ensureGrowthWhatsAppIndexes(db: Db): Promise<{
     const result = await ensureIndex(col, spec.keys, {
       name: spec.name,
       unique: spec.unique,
+      sparse: spec.sparse,
     });
     results.push({ name: spec.name, result });
   }

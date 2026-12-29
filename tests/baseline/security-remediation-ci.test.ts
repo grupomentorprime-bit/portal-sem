@@ -88,4 +88,12 @@ describe("gate de CI preparado", () => {
     assert.equal(report.includes(secret), false);
     assert.match(report, /fixture\.txt:1 aws-access-key/);
   });
+
+  it("el escáner distingue una credencial de Mongo de un marcador", () => {
+    const scheme = "mongodb://";
+    assert.equal(scanTextForSecrets(`${scheme}app:real-secret@host/db`).length, 1);
+    assert.equal(scanTextForSecrets(`${scheme}app:<clave>@host/db`).length, 0);
+    assert.equal(scanTextForSecrets(`${scheme}app:\${SECRET}@host/db`).length, 0);
+    assert.equal(scanTextForSecrets(`${scheme}app:<clave>real@host/db`).length, 1);
+  });
 });

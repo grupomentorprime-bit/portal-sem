@@ -21,7 +21,6 @@ Todo RUT y todo teléfono de una persona, alumno, participante, ficha, contacto 
 - El valor guardado lleva `+56` (`+56 9 1234 5678`).
 - Vacío solo si el campo es opcional. Un número incompleto o que no es chileno no se guarda.
 - WhatsApp de contacto institucional es un teléfono: misma regla.
-- No apliques esto al `phoneNumberId` de Meta: es un identificador, no un número.
 
 ## Excepción
 

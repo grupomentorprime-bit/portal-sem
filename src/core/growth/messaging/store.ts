@@ -60,14 +60,6 @@ export interface GrowthMessagingStore {
   }): Promise<GrowthMessage | null>;
 
   /**
-   * Último mensaje entrante del hilo (ventana de servicio WhatsApp).
-   */
-  findLatestInboundMessage(input: {
-    tenantId: string;
-    conversationId: string;
-  }): Promise<GrowthMessage | null>;
-
-  /**
    * Insert idempotente si hay externalMessageId (unique sparse).
    * Si ya existe → retorna la existente.
    * También idempotente por clientRequestId cuando existe.

@@ -72,8 +72,7 @@ export function proxy(request: NextRequest) {
     return redirect(publicRedirectUrl(request, "/"));
   }
 
-  // OT-GROWTH-WHATSAPP-WEBHOOK-VERIFY-FIX-001 — GET handshake Meta / POST firmado:
-  // públicos; excluidos del gate de sesión (IDENTITY_ENFORCE no aplica aquí).
+  // Webhooks externos: públicos; excluidos del gate de sesión.
   if (pathname.startsWith("/api/webhooks/")) {
     return next();
   }

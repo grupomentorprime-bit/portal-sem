@@ -84,13 +84,6 @@ export function createMongoGrowthMessagingStore(db: Db): GrowthMessagingStore {
       return mensajes.findOne({ tenantId, clientRequestId });
     },
 
-    async findLatestInboundMessage({ tenantId, conversationId }) {
-      return mensajes.findOne(
-        { tenantId, conversationId, direction: "inbound" },
-        { sort: { occurredAt: -1 } }
-      );
-    },
-
     async insertMessage(message) {
       if (message.externalMessageId) {
         const existing = await mensajes.findOne({

@@ -1,6 +1,6 @@
 /**
  * OT-GROWTH-MESSAGING-003 — responder WhatsApp en conversación existente.
- * Envía por Cloud API con la conexión del Espacio; guarda saliente; no inventa plantillas.
+ * Envía por Evolution API con la conexión del Espacio y guarda el saliente.
  */
 
 import { ObjectId } from "mongodb";
@@ -11,13 +11,13 @@ import type {
   GrowthMessage,
 } from "../messaging/types";
 import type { GrowthWhatsAppConnectionStore } from "./connection-store";
-import type { WhatsAppCloudApiPort } from "./cloud-api";
-import { createHttpWhatsAppCloudApi } from "./cloud-api";
-import { GROWTH_WHATSAPP_CHANNEL } from "./types";
 import {
-  evaluateWhatsAppServiceWindow,
-  parseWhatsAppRecipientFromThreadId,
-} from "./window";
+  createHttpEvolutionApi,
+  isEvolutionApiConfigured,
+  type EvolutionApiPort,
+} from "./evolution-api";
+import { parseWhatsAppRecipientFromThreadId } from "./parse";
+import { GROWTH_WHATSAPP_CHANNEL } from "./types";
 
 function newId(): string {
   return new ObjectId().toString();
@@ -39,7 +39,7 @@ export interface SendWhatsAppReplyInput {
 export interface SendWhatsAppReplyDeps {
   messaging: GrowthMessagingStore;
   connections: GrowthWhatsAppConnectionStore;
-  cloudApi?: WhatsAppCloudApiPort;
+  api?: Pick<EvolutionApiPort, "sendTextMessage">;
   eventBus?: GrowthEventBusPort;
 }
 
@@ -59,14 +59,6 @@ export type SendWhatsAppReplyResult =
   | { ok: false; reason: "recipient_unavailable" }
   | {
       ok: false;
-      reason: "template_required";
-      windowReason: "no_inbound" | "window_expired";
-      lastInboundAt?: string;
-      closesAt?: string;
-      message: GrowthMessage;
-    }
-  | {
-      ok: false;
       reason: "provider_rejected";
       message: GrowthMessage;
       failureCode?: string;
@@ -77,14 +69,6 @@ function truncateDetail(value: string, max = 280): string {
   const trimmed = value.trim();
   if (trimmed.length <= max) return trimmed;
   return `${trimmed.slice(0, max - 1)}…`;
-}
-
-function templateFailureDetail(
-  windowReason: "no_inbound" | "window_expired"
-): string {
-  return windowReason === "no_inbound"
-    ? "Sin mensaje entrante: la respuesta libre no está permitida; hace falta plantilla."
-    : "Ventana de servicio cerrada: la respuesta libre no está permitida; hace falta plantilla.";
 }
 
 function asQueuedDraft(
@@ -211,8 +195,8 @@ async function publishSentEvent(
 }
 
 /**
- * Envía respuesta de texto libre si la ventana de servicio está abierta.
- * Si Meta rechaza o falta conexión/número: no finge envío; conserva fallo; reintento idempotente.
+ * Envía una respuesta de texto.
+ * Si el proveedor rechaza o falta conexión/número: no finge envío; conserva fallo; reintento idempotente.
  */
 export async function sendWhatsAppReply(
   deps: SendWhatsAppReplyDeps,
@@ -229,7 +213,7 @@ export async function sendWhatsAppReply(
 
   const now = input.now ?? new Date().toISOString();
   const clientRequestId = input.clientRequestId?.trim() || undefined;
-  const cloudApi = deps.cloudApi ?? createHttpWhatsAppCloudApi();
+  const api = deps.api ?? (isEvolutionApiConfigured() ? createHttpEvolutionApi() : null);
 
   let existingByRequest: GrowthMessage | null = null;
   if (clientRequestId) {
@@ -279,8 +263,8 @@ export async function sendWhatsAppReply(
     !connection ||
     !connection.enabled ||
     connection.tenantId !== tenantId ||
-    !connection.accessToken?.trim() ||
-    !connection.phoneNumberId?.trim()
+    !connection.instanceName?.trim() ||
+    !api
   ) {
     return { ok: false, reason: "connection_unavailable" };
   }
@@ -288,48 +272,7 @@ export async function sendWhatsAppReply(
   const to = parseWhatsAppRecipientFromThreadId(conversation.externalThreadId);
   if (!to) return { ok: false, reason: "recipient_unavailable" };
 
-  const lastInbound = await deps.messaging.findLatestInboundMessage({
-    tenantId,
-    conversationId: conversation._id,
-  });
-  const window = evaluateWhatsAppServiceWindow({ lastInbound, now });
-  if (!window.open) {
-    const detail = templateFailureDetail(window.reason);
-    const message = existingByRequest
-      ? await deps.messaging.replaceMessage(
-          asFailedDraft(
-            existingByRequest,
-            body,
-            now,
-            "template_required",
-            detail
-          )
-        )
-      : await deps.messaging.insertMessage({
-          _id: newId(),
-          tenantId,
-          conversationId: conversation._id,
-          channel: GROWTH_WHATSAPP_CHANNEL,
-          direction: "outbound",
-          body,
-          status: "failed",
-          failureCode: "template_required",
-          failureDetail: detail,
-          occurredAt: now,
-          createdAt: now,
-          ...(clientRequestId ? { clientRequestId } : {}),
-        });
-    return {
-      ok: false,
-      reason: "template_required",
-      windowReason: window.reason,
-      ...(window.lastInboundAt ? { lastInboundAt: window.lastInboundAt } : {}),
-      ...(window.closesAt ? { closesAt: window.closesAt } : {}),
-      message,
-    };
-  }
-
-  let draft = await ensureOutboundDraft(deps.messaging, {
+  const draft = await ensureOutboundDraft(deps.messaging, {
     tenantId,
     conversationId: conversation._id,
     body,
@@ -352,42 +295,20 @@ export async function sendWhatsAppReply(
     };
   }
 
-  const sendResult = await cloudApi.sendTextMessage({
-    phoneNumberId: connection.phoneNumberId,
-    accessToken: connection.accessToken,
+  const sendResult = await api.sendTextMessage({
+    instanceName: connection.instanceName,
     to,
     body,
   });
 
   if (!sendResult.ok) {
-    if (sendResult.templateRequired) {
-      const failed = await deps.messaging.replaceMessage(
-        asFailedDraft(
-          draft,
-          body,
-          now,
-          sendResult.code ?? "template_required",
-          sendResult.message ||
-            "Meta exige plantilla: la respuesta libre no está permitida."
-        )
-      );
-      return {
-        ok: false,
-        reason: "template_required",
-        windowReason: "window_expired",
-        ...(window.lastInboundAt ? { lastInboundAt: window.lastInboundAt } : {}),
-        ...(window.closesAt ? { closesAt: window.closesAt } : {}),
-        message: failed,
-      };
-    }
-
     const failed = await deps.messaging.replaceMessage(
       asFailedDraft(
         draft,
         body,
         now,
         sendResult.code ?? "provider_rejected",
-        sendResult.message || "Meta rechazó el envío."
+        sendResult.message || "WhatsApp rechazó el envío."
       )
     );
     return {
@@ -395,7 +316,7 @@ export async function sendWhatsAppReply(
       reason: "provider_rejected",
       message: failed,
       ...(failed.failureCode ? { failureCode: failed.failureCode } : {}),
-      failureDetail: failed.failureDetail ?? "Meta rechazó el envío.",
+      failureDetail: failed.failureDetail ?? "WhatsApp rechazó el envío.",
     };
   }
 

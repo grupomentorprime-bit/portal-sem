@@ -79,8 +79,6 @@ function humanReplyError(payload: {
       return "WhatsApp no está disponible en este Espacio.";
     case "recipient_unavailable":
       return "No hay destinatario en esta conversación.";
-    case "template_required":
-      return "Ya no se puede enviar una respuesta libre en este momento.";
     case "provider_rejected":
       return GROWTH_MENSAJES_REPLY_ERROR_GENERIC;
     default:

@@ -14,11 +14,9 @@ import {
   createMemoryGrowthPersonaStore,
   createMemoryGrowthWhatsAppConnectionStore,
   GROWTH_MESSAGE_RECEIVED_EVENT,
-  receiveWhatsAppCloudWebhook,
-  signWhatsAppHubBody,
+  receiveWhatsAppWebhook,
   transitionGrowthOpportunity,
   upsertGrowthPersona,
-  upsertGrowthWhatsAppConnection,
   type GrowthEventBusPort,
   type GrowthOpportunityStore,
   type GrowthOpportunityWorkflowPort,
@@ -32,6 +30,7 @@ import {
   type GrowthAutomationSalesOpsPort,
   type GrowthAutomationStore,
 } from "../../src/core/growth/automations";
+import { seedWhatsAppConnection, whatsappTextPayload } from "./whatsapp-fixtures";
 import { setGrowthNextAction } from "../../src/core/growth/next-action";
 import { clearGrowthNextAction } from "../../src/core/growth/next-action";
 import { projectGrowthOsHome } from "../../src/components/admin/preview/growth-os-master/project-home";
@@ -44,65 +43,9 @@ function readSrc(rel: string): string {
   return readFileSync(resolve(process.cwd(), rel), "utf8");
 }
 
-function cloudTextPayload(opts: {
-  phoneNumberId: string;
-  from: string;
-  messageId: string;
-  body: string;
-  profileName?: string;
-}): Record<string, unknown> {
-  return {
-    object: "whatsapp_business_account",
-    entry: [
-      {
-        id: "waba-test",
-        changes: [
-          {
-            field: "messages",
-            value: {
-              messaging_product: "whatsapp",
-              metadata: {
-                display_phone_number: "15550001111",
-                phone_number_id: opts.phoneNumberId,
-              },
-              contacts: [
-                {
-                  profile: { name: opts.profileName ?? "Ana" },
-                  wa_id: opts.from,
-                },
-              ],
-              messages: [
-                {
-                  from: opts.from,
-                  id: opts.messageId,
-                  timestamp: "1757260800",
-                  type: "text",
-                  text: { body: opts.body },
-                },
-              ],
-            },
-          },
-        ],
-      },
-    ],
-  };
-}
-
-async function seedConnection(
-  tenantId: string,
-  phoneNumberId: string,
-  secrets: { verifyToken: string; appSecret: string }
-) {
+async function seedConnection(tenantId: string, instanceName: string, webhookSecret: string) {
   const connections = createMemoryGrowthWhatsAppConnectionStore();
-  const upserted = await upsertGrowthWhatsAppConnection(connections, {
-    tenantId,
-    phoneNumberId,
-    verifyToken: secrets.verifyToken,
-    appSecret: secrets.appSecret,
-    now: "2026-09-14T10:00:00.000Z",
-  });
-  assert.equal(upserted.ok, true);
-  if (!upserted.ok) throw new Error("connection seed failed");
+  await seedWhatsAppConnection(connections, { tenantId, instanceName, webhookSecret });
   return connections;
 }
 
@@ -231,10 +174,7 @@ describe("OT-GROWTH-E2E-FIX-002 — WhatsApp → Oportunidad → Qué hacer ahor
   });
 
   it("A–G — WA nuevo → Persona → Conversación → Opp → vínculo → nextAction → Inicio/Ventas", async () => {
-    const connections = await seedConnection("space-wa", "pn-wa", {
-      verifyToken: "tok",
-      appSecret: "secret-wa",
-    });
+    const connections = await seedConnection("space-wa", "pn-wa", "secret-wa");
     const personas = createMemoryGrowthPersonaStore();
     const messaging = createMemoryGrowthMessagingStore();
     const oportunidades = createMemoryGrowthOpportunityStore();
@@ -265,15 +205,15 @@ describe("OT-GROWTH-E2E-FIX-002 — WhatsApp → Oportunidad → Qué hacer ahor
     );
     assert.equal(seeded.ok, true);
 
-    const payload = cloudTextPayload({
-      phoneNumberId: "pn-wa",
+    const payload = whatsappTextPayload({
+      instanceName: "pn-wa",
       from: "56911112222",
-      messageId: "wamid.e2e-1",
+      messageId: "wa.e2e-1",
       body: "Hola, quiero información",
       profileName: "Camila Ríos",
     });
     const rawBody = JSON.stringify(payload);
-    const result = await receiveWhatsAppCloudWebhook(
+    const result = await receiveWhatsAppWebhook(
       {
         connections,
         personas,
@@ -284,7 +224,7 @@ describe("OT-GROWTH-E2E-FIX-002 — WhatsApp → Oportunidad → Qué hacer ahor
       },
       {
         rawBody,
-        signatureHeader: signWhatsAppHubBody(rawBody, "secret-wa"),
+        secretHeader: "secret-wa",
         now: "2026-09-14T15:00:00.000Z",
       }
     );
@@ -366,10 +306,7 @@ describe("OT-GROWTH-E2E-FIX-002 — WhatsApp → Oportunidad → Qué hacer ahor
   });
 
   it("H — segundo mensaje no duplica oportunidad", async () => {
-    const connections = await seedConnection("space-wa", "pn-wa", {
-      verifyToken: "tok",
-      appSecret: "secret-wa",
-    });
+    const connections = await seedConnection("space-wa", "pn-wa", "secret-wa");
     const personas = createMemoryGrowthPersonaStore();
     const messaging = createMemoryGrowthMessagingStore();
     const oportunidades = createMemoryGrowthOpportunityStore();
@@ -385,16 +322,16 @@ describe("OT-GROWTH-E2E-FIX-002 — WhatsApp → Oportunidad → Qué hacer ahor
     };
 
     const firstRaw = JSON.stringify(
-      cloudTextPayload({
-        phoneNumberId: "pn-wa",
+      whatsappTextPayload({
+        instanceName: "pn-wa",
         from: "56922223333",
-        messageId: "wamid.h-1",
+        messageId: "wa.h-1",
         body: "Primero",
       })
     );
-    const first = await receiveWhatsAppCloudWebhook(deps, {
+    const first = await receiveWhatsAppWebhook(deps, {
       rawBody: firstRaw,
-      signatureHeader: signWhatsAppHubBody(firstRaw, "secret-wa"),
+      secretHeader: "secret-wa",
       now: "2026-09-14T15:10:00.000Z",
     });
     assert.equal(first.ok, true);
@@ -404,16 +341,16 @@ describe("OT-GROWTH-E2E-FIX-002 — WhatsApp → Oportunidad → Qué hacer ahor
     assert.equal(oportunidades.oportunidades.size, 1);
 
     const secondRaw = JSON.stringify(
-      cloudTextPayload({
-        phoneNumberId: "pn-wa",
+      whatsappTextPayload({
+        instanceName: "pn-wa",
         from: "56922223333",
-        messageId: "wamid.h-2",
+        messageId: "wa.h-2",
         body: "Segundo",
       })
     );
-    const second = await receiveWhatsAppCloudWebhook(deps, {
+    const second = await receiveWhatsAppWebhook(deps, {
       rawBody: secondRaw,
-      signatureHeader: signWhatsAppHubBody(secondRaw, "secret-wa"),
+      secretHeader: "secret-wa",
       now: "2026-09-14T15:11:00.000Z",
     });
     assert.equal(second.ok, true);
@@ -431,10 +368,7 @@ describe("OT-GROWTH-E2E-FIX-002 — WhatsApp → Oportunidad → Qué hacer ahor
   });
 
   it("I — misma Persona (teléfono) dedupe correcto", async () => {
-    const connections = await seedConnection("space-wa", "pn-wa", {
-      verifyToken: "tok",
-      appSecret: "secret-wa",
-    });
+    const connections = await seedConnection("space-wa", "pn-wa", "secret-wa");
     const personas = createMemoryGrowthPersonaStore();
     const messaging = createMemoryGrowthMessagingStore();
     const oportunidades = createMemoryGrowthOpportunityStore();
@@ -456,14 +390,14 @@ describe("OT-GROWTH-E2E-FIX-002 — WhatsApp → Oportunidad → Qué hacer ahor
     if (!seeded.ok) throw new Error("seed persona");
 
     const rawBody = JSON.stringify(
-      cloudTextPayload({
-        phoneNumberId: "pn-wa",
+      whatsappTextPayload({
+        instanceName: "pn-wa",
         from: "56933334444",
-        messageId: "wamid.i-1",
+        messageId: "wa.i-1",
         body: "Ya existo",
       })
     );
-    const result = await receiveWhatsAppCloudWebhook(
+    const result = await receiveWhatsAppWebhook(
       {
         connections,
         personas,
@@ -474,7 +408,7 @@ describe("OT-GROWTH-E2E-FIX-002 — WhatsApp → Oportunidad → Qué hacer ahor
       },
       {
         rawBody,
-        signatureHeader: signWhatsAppHubBody(rawBody, "secret-wa"),
+        secretHeader: "secret-wa",
       }
     );
     assert.equal(result.ok, true);
@@ -487,17 +421,15 @@ describe("OT-GROWTH-E2E-FIX-002 — WhatsApp → Oportunidad → Qué hacer ahor
 
   it("J — otro tenant totalmente aislado", async () => {
     const connections = createMemoryGrowthWhatsAppConnectionStore();
-    await upsertGrowthWhatsAppConnection(connections, {
+    await seedWhatsAppConnection(connections, {
       tenantId: "space-a",
-      phoneNumberId: "pn-a",
-      verifyToken: "tok-a",
-      appSecret: "secret-a",
+      instanceName: "pn-a",
+      webhookSecret: "secret-a",
     });
-    await upsertGrowthWhatsAppConnection(connections, {
+    await seedWhatsAppConnection(connections, {
       tenantId: "space-b",
-      phoneNumberId: "pn-b",
-      verifyToken: "tok-b",
-      appSecret: "secret-b",
+      instanceName: "pn-b",
+      webhookSecret: "secret-b",
     });
 
     const personas = createMemoryGrowthPersonaStore();
@@ -514,29 +446,29 @@ describe("OT-GROWTH-E2E-FIX-002 — WhatsApp → Oportunidad → Qué hacer ahor
     };
 
     const rawA = JSON.stringify(
-      cloudTextPayload({
-        phoneNumberId: "pn-a",
+      whatsappTextPayload({
+        instanceName: "pn-a",
         from: "56900001111",
-        messageId: "wamid.j-a",
+        messageId: "wa.j-a",
         body: "A",
       })
     );
     const rawB = JSON.stringify(
-      cloudTextPayload({
-        phoneNumberId: "pn-b",
+      whatsappTextPayload({
+        instanceName: "pn-b",
         from: "56900001111",
-        messageId: "wamid.j-b",
+        messageId: "wa.j-b",
         body: "B",
       })
     );
 
-    const recvA = await receiveWhatsAppCloudWebhook(deps, {
+    const recvA = await receiveWhatsAppWebhook(deps, {
       rawBody: rawA,
-      signatureHeader: signWhatsAppHubBody(rawA, "secret-a"),
+      secretHeader: "secret-a",
     });
-    const recvB = await receiveWhatsAppCloudWebhook(deps, {
+    const recvB = await receiveWhatsAppWebhook(deps, {
       rawBody: rawB,
-      signatureHeader: signWhatsAppHubBody(rawB, "secret-b"),
+      secretHeader: "secret-b",
     });
     assert.equal(recvA.ok && recvB.ok, true);
     if (!recvA.ok || !recvB.ok) throw new Error("iso");
@@ -565,10 +497,7 @@ describe("OT-GROWTH-E2E-FIX-002 — WhatsApp → Oportunidad → Qué hacer ahor
   });
 
   it("K — oportunidad final previa → nueva intención comercial coherente", async () => {
-    const connections = await seedConnection("space-wa", "pn-wa", {
-      verifyToken: "tok",
-      appSecret: "secret-wa",
-    });
+    const connections = await seedConnection("space-wa", "pn-wa", "secret-wa");
     const personas = createMemoryGrowthPersonaStore();
     const messaging = createMemoryGrowthMessagingStore();
     const oportunidades = createMemoryGrowthOpportunityStore();
@@ -584,16 +513,16 @@ describe("OT-GROWTH-E2E-FIX-002 — WhatsApp → Oportunidad → Qué hacer ahor
     };
 
     const firstRaw = JSON.stringify(
-      cloudTextPayload({
-        phoneNumberId: "pn-wa",
+      whatsappTextPayload({
+        instanceName: "pn-wa",
         from: "56955556666",
-        messageId: "wamid.k-1",
+        messageId: "wa.k-1",
         body: "Primera intención",
       })
     );
-    const first = await receiveWhatsAppCloudWebhook(deps, {
+    const first = await receiveWhatsAppWebhook(deps, {
       rawBody: firstRaw,
-      signatureHeader: signWhatsAppHubBody(firstRaw, "secret-wa"),
+      secretHeader: "secret-wa",
       now: "2026-09-14T16:00:00.000Z",
     });
     assert.equal(first.ok, true);
@@ -628,16 +557,16 @@ describe("OT-GROWTH-E2E-FIX-002 — WhatsApp → Oportunidad → Qué hacer ahor
     assert.equal(won.oportunidad.status, "won");
 
     const secondRaw = JSON.stringify(
-      cloudTextPayload({
-        phoneNumberId: "pn-wa",
+      whatsappTextPayload({
+        instanceName: "pn-wa",
         from: "56955556666",
-        messageId: "wamid.k-2",
+        messageId: "wa.k-2",
         body: "Nueva consulta",
       })
     );
-    const second = await receiveWhatsAppCloudWebhook(deps, {
+    const second = await receiveWhatsAppWebhook(deps, {
       rawBody: secondRaw,
-      signatureHeader: signWhatsAppHubBody(secondRaw, "secret-wa"),
+      secretHeader: "secret-wa",
       now: "2026-09-14T16:20:00.000Z",
     });
     assert.equal(second.ok, true);
@@ -659,10 +588,7 @@ describe("OT-GROWTH-E2E-FIX-002 — WhatsApp → Oportunidad → Qué hacer ahor
   });
 
   it("Mensajes entregan contexto hacia Oportunidad (payload con oportunidadId)", async () => {
-    const connections = await seedConnection("space-wa", "pn-wa", {
-      verifyToken: "tok",
-      appSecret: "secret-wa",
-    });
+    const connections = await seedConnection("space-wa", "pn-wa", "secret-wa");
     const personas = createMemoryGrowthPersonaStore();
     const messaging = createMemoryGrowthMessagingStore();
     const oportunidades = createMemoryGrowthOpportunityStore();
@@ -670,14 +596,14 @@ describe("OT-GROWTH-E2E-FIX-002 — WhatsApp → Oportunidad → Qué hacer ahor
     const bus = createMemoryGrowthEventBus();
 
     const rawBody = JSON.stringify(
-      cloudTextPayload({
-        phoneNumberId: "pn-wa",
+      whatsappTextPayload({
+        instanceName: "pn-wa",
         from: "56977778888",
-        messageId: "wamid.ctx-1",
+        messageId: "wa.ctx-1",
         body: "contexto",
       })
     );
-    const result = await receiveWhatsAppCloudWebhook(
+    const result = await receiveWhatsAppWebhook(
       {
         connections,
         personas,
@@ -688,7 +614,7 @@ describe("OT-GROWTH-E2E-FIX-002 — WhatsApp → Oportunidad → Qué hacer ahor
       },
       {
         rawBody,
-        signatureHeader: signWhatsAppHubBody(rawBody, "secret-wa"),
+        secretHeader: "secret-wa",
       }
     );
     assert.equal(result.ok, true);

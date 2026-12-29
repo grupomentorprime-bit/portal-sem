@@ -37,20 +37,18 @@ const GROWTH_NETWORKS: {
   {
     id: "whatsapp",
     label: "WhatsApp",
-    text: "Canal activo. Se autoriza con Meta.",
+    text: "Canal activo. Se vincula con un código QR.",
     href: "/admin/settings/channels",
   },
   {
     id: "instagram",
     label: "Instagram",
-    text: "Se autoriza con la página de Facebook.",
-    href: "/admin/settings/channels#instagram",
+    text: "Mensajes directos. Aún sin conector.",
   },
   {
     id: "facebook",
     label: "Facebook",
-    text: "Messenger de la misma página.",
-    href: "/admin/settings/channels#instagram",
+    text: "Conversaciones de Messenger. Aún sin conector.",
   },
   {
     id: "chat",

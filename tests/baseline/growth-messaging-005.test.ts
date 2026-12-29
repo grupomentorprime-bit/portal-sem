@@ -11,15 +11,13 @@ import {
   testGrowthWhatsAppConnection,
   toPublicWhatsAppConnection,
   toWhatsAppChannelAdminView,
-  upsertGrowthWhatsAppConnection,
-  type WhatsAppCloudApiPort,
+  type EvolutionApiPort,
 } from "../../src/core/growth/whatsapp";
 import {
   GROWTH_CHANNELS_CAN_REPLY_LABEL,
   GROWTH_CHANNELS_COMING_SOON,
   GROWTH_CHANNELS_COMPLETE_CONNECTION_LABEL,
   GROWTH_CHANNELS_CONNECT_LABEL,
-  GROWTH_CHANNELS_MANAGE_LABEL,
   GROWTH_CHANNELS_PAGE_TITLE,
   GROWTH_CHANNELS_PAUSE_LABEL,
   GROWTH_CHANNELS_RECEIVES_LABEL,
@@ -31,6 +29,8 @@ import {
   GROWTH_CHANNELS_WHATSAPP_LABEL,
 } from "../../src/lib/growth/labels";
 
+import { fakeEvolutionApi, seedWhatsAppConnection } from "./whatsapp-fixtures";
+
 function readSrc(rel: string): string {
   return readFileSync(resolve(process.cwd(), rel), "utf8");
 }
@@ -39,39 +39,21 @@ function existsSrc(rel: string): boolean {
   return existsSync(resolve(process.cwd(), rel));
 }
 
-function mockProbe(
-  result: Awaited<ReturnType<WhatsAppCloudApiPort["probePhoneNumber"]>>
-): WhatsAppCloudApiPort {
-  return {
-    async sendTextMessage() {
-      return { ok: false, message: "unused" };
-    },
-    async probePhoneNumber() {
-      return result;
-    },
-  };
+function mockProbe(result: Awaited<ReturnType<EvolutionApiPort["getInstanceStatus"]>>): EvolutionApiPort {
+  return fakeEvolutionApi({ async getInstanceStatus() { return result; } });
 }
 
-async function seedConnection(opts?: {
-  accessToken?: string | null;
-  enabled?: boolean;
-  displayPhoneNumber?: string;
-}) {
+async function seedConnection(opts?: { linked?: boolean; enabled?: boolean; webhookSecret?: string }) {
   const store = createMemoryGrowthWhatsAppConnectionStore();
-  const upserted = await upsertGrowthWhatsAppConnection(store, {
+  const connection = await seedWhatsAppConnection(store, {
     tenantId: "space-a",
-    phoneNumberId: "pn-a",
-    verifyToken: "verify-a",
-    appSecret: "secret-a",
-    displayPhoneNumber: opts?.displayPhoneNumber ?? "+56 9 1111 2222",
-    ...(opts?.accessToken === null
-      ? {}
-      : { accessToken: opts?.accessToken ?? "token-a" }),
+    instanceName: "pn-a",
+    webhookSecret: opts?.webhookSecret ?? "secret-a",
+    displayPhoneNumber: "+56 9 1111 2222",
+    linked: opts?.linked ?? true,
     enabled: opts?.enabled ?? true,
   });
-  assert.equal(upserted.ok, true);
-  if (!upserted.ok) throw new Error("upsert failed");
-  return { store, connection: upserted.connection };
+  return { store, connection };
 }
 
 describe("OT-GROWTH-MESSAGING-005 — superficie", () => {
@@ -111,7 +93,7 @@ describe("OT-GROWTH-MESSAGING-005 — estados humanos", () => {
   it("deriva No conectado / Incompleto / Pausado / Conectado", async () => {
     assert.equal(deriveWhatsAppChannelStatus(null), "not_connected");
 
-    const incomplete = await seedConnection({ accessToken: null });
+    const incomplete = await seedConnection({ linked: false });
     const pubIncomplete = toPublicWhatsAppConnection(incomplete.connection);
     assert.equal(deriveWhatsAppChannelStatus(pubIncomplete), "incomplete");
 
@@ -126,7 +108,7 @@ describe("OT-GROWTH-MESSAGING-005 — estados humanos", () => {
 
   it("vista de canal no expone secretos ni IDs técnicos", async () => {
     const { connection } = await seedConnection({
-      accessToken: "access-secreto-xyz",
+      webhookSecret: "access-secreto-xyz",
     });
     const view = toWhatsAppChannelAdminView(
       toPublicWhatsAppConnection(connection)
@@ -138,12 +120,9 @@ describe("OT-GROWTH-MESSAGING-005 — estados humanos", () => {
     assert.equal(view.receivesMessages, true);
     assert.equal(view.canReplyFromMensajes, true);
     assert.equal(json.includes("access-secreto-xyz"), false);
-    assert.equal(json.includes("verify-a"), false);
-    assert.equal(json.includes("secret-a"), false);
     assert.equal(json.includes("pn-a"), false);
-    assert.equal("phoneNumberId" in view, false);
-    assert.equal("wabaId" in view, false);
-    assert.equal("accessToken" in view, false);
+    assert.equal("instanceName" in view, false);
+    assert.equal("webhookSecret" in view, false);
   });
 
   it("pausado no recibe ni responde; incompleto no responde", async () => {
@@ -154,7 +133,7 @@ describe("OT-GROWTH-MESSAGING-005 — estados humanos", () => {
     assert.equal(pausedView.receivesMessages, false);
     assert.equal(pausedView.canReplyFromMensajes, false);
 
-    const incomplete = await seedConnection({ accessToken: null });
+    const incomplete = await seedConnection({ linked: false });
     const incompleteView = toWhatsAppChannelAdminView(
       toPublicWhatsAppConnection(incomplete.connection)
     );
@@ -169,24 +148,24 @@ describe("OT-GROWTH-MESSAGING-005 — probar conexión", () => {
     const ok = await testGrowthWhatsAppConnection(
       okSeed.store,
       { tenantId: "space-a" },
-      mockProbe({ ok: true, displayPhoneNumber: "+56911112222" })
+      mockProbe({ ok: true, exists: true, state: "open", ownerPhone: "56911112222" })
     );
     assert.equal(ok.ok, true);
 
     const fail = await testGrowthWhatsAppConnection(
       okSeed.store,
       { tenantId: "space-a" },
-      mockProbe({ ok: false, message: "Invalid OAuth access token" })
+      mockProbe({ ok: false, message: "down" })
     );
     assert.equal(fail.ok, false);
     if (fail.ok) throw new Error("expected fail");
     assert.equal(fail.reason, "provider_rejected");
 
-    const incomplete = await seedConnection({ accessToken: null });
+    const incomplete = await seedConnection({ linked: false });
     const incompleteResult = await testGrowthWhatsAppConnection(
       incomplete.store,
       { tenantId: "space-a" },
-      mockProbe({ ok: true })
+      mockProbe({ ok: true, exists: true, state: "close" })
     );
     assert.equal(incompleteResult.ok, false);
     if (incompleteResult.ok) throw new Error("expected incomplete");
@@ -204,25 +183,19 @@ describe("OT-GROWTH-MESSAGING-005 — probar conexión", () => {
   it("aisla por Espacio", async () => {
     const a = await seedConnection();
     const b = createMemoryGrowthWhatsAppConnectionStore();
-    await upsertGrowthWhatsAppConnection(b, {
-      tenantId: "space-b",
-      phoneNumberId: "pn-b",
-      verifyToken: "v-b",
-      appSecret: "s-b",
-      accessToken: "t-b",
-    });
+    await seedWhatsAppConnection(b, { tenantId: "space-b", instanceName: "pn-b" });
 
     const cross = await testGrowthWhatsAppConnection(
       a.store,
       { tenantId: "space-b" },
-      mockProbe({ ok: true })
+      mockProbe({ ok: true, exists: true, state: "close" })
     );
     assert.equal(cross.ok, false);
     if (cross.ok) throw new Error("expected isolation");
     assert.equal(cross.reason, "not_configured");
   });
 
-  it("endpoint de prueba no expone Meta; mensajes humanos", () => {
+  it("endpoint de prueba no expone al proveedor; mensajes humanos", () => {
     const route = readSrc(
       "src/app/api/admin/integrations/whatsapp/test/route.ts"
     );
@@ -231,7 +204,7 @@ describe("OT-GROWTH-MESSAGING-005 — probar conexión", () => {
     assert.match(route, /Conexión correcta/);
     assert.match(route, /No pudimos conectar\. Revisa la configuración\./);
     assert.doesNotMatch(route, /Invalid OAuth|graph\.facebook|error\.message/);
-    assert.equal(route.includes("accessToken"), false);
+    assert.equal(route.includes("EVOLUTION_API_KEY"), false);
   });
 });
 
@@ -247,11 +220,9 @@ describe("OT-GROWTH-MESSAGING-005 — UI humana", () => {
     assert.match(ui, /GROWTH_CHANNELS_COMING_SOON/);
     assert.match(ui, /Chat del sitio/);
     assert.match(ui, /Correo/);
-    const pages = readSrc("src/components/admin/MetaPagesChannels.tsx");
-    assert.match(pages, /Instagram/);
-    assert.match(pages, /Facebook/);
-    assert.match(pages, /Aún no recibe en Mensajes/);
-    assert.doesNotMatch(pages, /accessToken/);
+    assert.match(ui, /Instagram/);
+    assert.match(ui, /Facebook/);
+    assert.equal(existsSrc("src/components/admin/MetaPagesChannels.tsx"), false);
     assert.match(ui, /href="\/admin\/mensajes"/);
 
     assert.equal(GROWTH_CHANNELS_PAGE_TITLE, "Canales");
@@ -261,7 +232,6 @@ describe("OT-GROWTH-MESSAGING-005 — UI humana", () => {
       GROWTH_CHANNELS_COMPLETE_CONNECTION_LABEL,
       "Completar conexión"
     );
-    assert.equal(GROWTH_CHANNELS_MANAGE_LABEL, "Administrar");
     assert.equal(GROWTH_CHANNELS_TEST_LABEL, "Probar conexión");
     assert.equal(GROWTH_CHANNELS_PAUSE_LABEL, "Pausar");
     assert.equal(GROWTH_CHANNELS_RESUME_LABEL, "Reanudar");
@@ -278,21 +248,12 @@ describe("OT-GROWTH-MESSAGING-005 — UI humana", () => {
     );
     assert.equal(GROWTH_CHANNELS_COMING_SOON, "Disponible más adelante");
 
-    for (const banned of [
-      "wamid",
-      "webhook",
-      "WABA",
-      "phone_number_id",
-      "accessTokenEncrypted",
-      "appSecretEncrypted",
-    ]) {
+    for (const banned of ["webhook", "instanceName", "webhookSecret", "EVOLUTION_API"]) {
       assert.doesNotMatch(ui, new RegExp(banned, "i"));
     }
 
-    // Formulario de Conectar pide identificador; la ficha solo muestra número visible.
-    assert.match(ui, /Identificador del número/);
+    assert.match(ui, /data-channel-qr/);
     assert.match(ui, /data-channel-phone/);
-    assert.doesNotMatch(ui, /data-channel-waba|data-channel-phone-id/);
   });
 
   it("reutiliza PUT WhatsApp y no toca bandeja Mensajes", () => {

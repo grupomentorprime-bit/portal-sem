@@ -83,9 +83,9 @@ async function upsertCaptureConnection(
   tenantId: string,
   opts: {
     enabled: boolean;
-    hasAccessToken: boolean;
+    linked: boolean;
     displayPhoneNumber: string;
-    phoneNumberId: string;
+    instanceName: string;
   }
 ) {
   const now = new Date().toISOString();
@@ -95,18 +95,15 @@ async function upsertCaptureConnection(
   const doc: Record<string, unknown> = {
     _id: existing?._id ?? new ObjectId().toString(),
     tenantId,
-    phoneNumberId: opts.phoneNumberId,
+    instanceName: opts.instanceName,
     displayPhoneNumber: opts.displayPhoneNumber,
-    verifyTokenEncrypted: encryptSecret(`${CAPTURE_TAG}-verify`),
-    appSecretEncrypted: encryptSecret(`${CAPTURE_TAG}-secret`),
+    webhookSecretEncrypted: encryptSecret(`${CAPTURE_TAG}-secret`),
+    linked: opts.linked,
     enabled: opts.enabled,
     createdAt: (existing?.createdAt as string | undefined) ?? now,
     updatedAt: now,
     captureTag: CAPTURE_TAG,
   };
-  if (opts.hasAccessToken) {
-    doc.accessTokenEncrypted = encryptSecret(`${CAPTURE_TAG}-access`);
-  }
   await db.collection("growth_whatsapp_connections").replaceOne(
     { tenantId },
     Object.fromEntries(
@@ -204,9 +201,9 @@ async function main() {
   {
     await upsertCaptureConnection(db, tenantId, {
       enabled: true,
-      hasAccessToken: true,
+      linked: true,
       displayPhoneNumber: "+56 9 8765 4321",
-      phoneNumberId: `capture-pn-${tenantId}-ok`,
+      instanceName: `capture-pn-${tenantId}-ok`,
     });
 
     const context = await browser.newContext({
@@ -246,9 +243,9 @@ async function main() {
     // Pausado
     await upsertCaptureConnection(db, tenantId, {
       enabled: false,
-      hasAccessToken: true,
+      linked: true,
       displayPhoneNumber: "+56 9 1111 0000",
-      phoneNumberId: `capture-pn-${tenantId}-paused`,
+      instanceName: `capture-pn-${tenantId}-paused`,
     });
     await page.reload({ waitUntil: "load", timeout: 180000 });
     await hideDevOverlay(page);
@@ -262,9 +259,9 @@ async function main() {
     // Incompleto
     await upsertCaptureConnection(db, tenantId, {
       enabled: true,
-      hasAccessToken: false,
+      linked: false,
       displayPhoneNumber: "+56 9 2222 0000",
-      phoneNumberId: `capture-pn-${tenantId}-incomplete`,
+      instanceName: `capture-pn-${tenantId}-incomplete`,
     });
     await page.reload({ waitUntil: "load", timeout: 180000 });
     await hideDevOverlay(page);

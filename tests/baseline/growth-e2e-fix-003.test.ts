@@ -92,14 +92,14 @@ describe("OT-GROWTH-E2E-FIX-003 — superficie", () => {
     assert.equal(GROWTH_NEXT_ACTION_SECTION_LABEL, "Qué hacer ahora");
   });
 
-  it("no toca Meta, receive WhatsApp ni Automatizaciones", () => {
+  it("no toca receive WhatsApp ni Automatizaciones", () => {
     const receive = readSrc("src/core/growth/whatsapp/receive.ts");
     const webhook = readSrc("src/app/api/webhooks/whatsapp/route.ts");
     const runtime = readSrc("src/core/growth/automations/runtime.ts");
     // Esta OT no modifica esos motores: el acta valida alcance por ausencia de
     // cambios funcionales nuevos; aquí solo se ancla que siguen existiendo.
-    assert.match(receive, /receiveWhatsAppCloudWebhook/);
-    assert.match(webhook, /receiveWhatsAppCloudWebhook/);
+    assert.match(receive, /receiveWhatsAppWebhook/);
+    assert.match(webhook, /receiveWhatsAppWebhook/);
     assert.match(runtime, /handleGrowthAutomationEvent|executeAction/);
   });
 });

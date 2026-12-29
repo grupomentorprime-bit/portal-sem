@@ -1,6 +1,6 @@
 /**
- * OT-GROWTH-MESSAGING-002 — extraer mensajes de usuario del webhook Cloud API.
- * Ignora statuses, ecos y tipos sin contenido útil.
+ * Extrae mensajes entrantes y cambios de conexión de los eventos de Evolution API.
+ * Ignora grupos, estados, difusiones y mensajes propios.
  */
 
 import type { WhatsAppInboundExtracted } from "./types";
@@ -15,194 +15,177 @@ function asString(value: unknown): string | undefined {
     const trimmed = value.trim();
     return trimmed || undefined;
   }
-  // Meta a veces serializa IDs numéricos como number en JSON.
   if (typeof value === "number" && Number.isFinite(value)) {
     return String(value);
   }
   return undefined;
 }
 
-function asArray(value: unknown): unknown[] {
-  return Array.isArray(value) ? value : [];
+function eventName(root: Record<string, unknown>): string {
+  return (asString(root.event) ?? "").toLowerCase().replace(/_/g, ".");
 }
 
-function mediaPlaceholder(type: string): string {
-  switch (type) {
-    case "image":
-      return "[imagen]";
-    case "video":
-      return "[video]";
-    case "audio":
-      return "[audio]";
-    case "document":
-      return "[documento]";
-    case "sticker":
-      return "[sticker]";
-    case "location":
-      return "[ubicación]";
-    case "contacts":
-      return "[contacto]";
-    default:
-      return "";
-  }
+export function readWhatsAppWebhookInstance(payload: unknown): string | null {
+  const root = asRecord(payload);
+  return asString(root?.instance) ?? null;
 }
 
-function extractBody(message: Record<string, unknown>): string | undefined {
-  const type = asString(message.type) ?? "unknown";
+function phoneFromJid(value: unknown): string | undefined {
+  const jid = asString(value);
+  if (!jid) return undefined;
+  const [user, domain] = jid.split("@");
+  if (domain !== "s.whatsapp.net" && domain !== "c.us") return undefined;
+  const digits = user.split(":")[0].replace(/\D/g, "");
+  return digits.length >= 7 ? digits : undefined;
+}
 
-  if (type === "text") {
-    return asString(asRecord(message.text)?.body);
-  }
+function senderPhone(key: Record<string, unknown>): string | undefined {
+  const remote = asString(key.remoteJid);
+  if (!remote) return undefined;
+  const direct = phoneFromJid(remote);
+  if (direct) return direct;
+  if (!remote.endsWith("@lid")) return undefined;
+  return (
+    phoneFromJid(key.remoteJidAlt) ??
+    phoneFromJid(key.senderPn) ??
+    phoneFromJid(key.participantAlt)
+  );
+}
 
-  if (type === "button") {
-    return asString(asRecord(message.button)?.text);
-  }
+const WRAPPERS = [
+  "ephemeralMessage",
+  "viewOnceMessage",
+  "viewOnceMessageV2",
+  "viewOnceMessageV2Extension",
+  "documentWithCaptionMessage",
+];
 
-  if (type === "interactive") {
-    const interactive = asRecord(message.interactive);
-    const buttonReply = asRecord(interactive?.button_reply);
-    const listReply = asRecord(interactive?.list_reply);
-    return (
-      asString(buttonReply?.title) ??
-      asString(listReply?.title) ??
-      asString(listReply?.description)
+function unwrap(message: Record<string, unknown>): Record<string, unknown> {
+  let current = message;
+  for (let depth = 0; depth < 3; depth += 1) {
+    const wrapper = WRAPPERS.map((name) => asRecord(asRecord(current[name])?.message)).find(
+      Boolean
     );
+    if (!wrapper) break;
+    current = wrapper;
   }
-
-  if (type === "image" || type === "video" || type === "document") {
-    const media = asRecord(message[type]);
-    return (
-      asString(media?.caption) ??
-      asString(media?.filename) ??
-      mediaPlaceholder(type)
-    );
-  }
-
-  if (type === "audio" || type === "sticker") {
-    return mediaPlaceholder(type);
-  }
-
-  if (type === "location") {
-    const location = asRecord(message.location);
-    return (
-      asString(location?.name) ??
-      asString(location?.address) ??
-      mediaPlaceholder("location")
-    );
-  }
-
-  if (type === "contacts") {
-    return mediaPlaceholder("contacts");
-  }
-
-  return undefined;
+  return current;
 }
 
-function profileNameFor(
-  contacts: unknown[],
-  from: string
-): string | undefined {
-  for (const item of contacts) {
-    const contact = asRecord(item);
-    if (!contact) continue;
-    const waId = asString(contact.wa_id);
-    if (waId && waId.replace(/^\+/, "") !== from.replace(/^\+/, "")) continue;
-    const profile = asRecord(contact.profile);
-    return asString(profile?.name);
+function extractBody(
+  raw: Record<string, unknown>
+): { type: string; body: string } | null {
+  const message = unwrap(raw);
+  const part = (name: string) => asRecord(message[name]);
+
+  const text = asString(message.conversation) ?? asString(part("extendedTextMessage")?.text);
+  if (text) return { type: "text", body: text };
+
+  const media: Array<[string, string, string]> = [
+    ["imageMessage", "image", "[imagen]"],
+    ["videoMessage", "video", "[video]"],
+    ["ptvMessage", "video", "[video]"],
+    ["documentMessage", "document", "[documento]"],
+    ["audioMessage", "audio", "[audio]"],
+    ["stickerMessage", "sticker", "[sticker]"],
+  ];
+  for (const [name, type, placeholder] of media) {
+    const item = part(name);
+    if (!item) continue;
+    return {
+      type,
+      body: asString(item.caption) ?? asString(item.fileName) ?? placeholder,
+    };
   }
-  return undefined;
+
+  const location = part("locationMessage") ?? part("liveLocationMessage");
+  if (location) {
+    return {
+      type: "location",
+      body: asString(location.name) ?? asString(location.address) ?? "[ubicación]",
+    };
+  }
+
+  if (part("contactMessage") || part("contactsArrayMessage")) {
+    return { type: "contacts", body: "[contacto]" };
+  }
+
+  const reply =
+    asString(part("buttonsResponseMessage")?.selectedDisplayText) ??
+    asString(part("listResponseMessage")?.title) ??
+    asString(part("templateButtonReplyMessage")?.selectedDisplayText);
+  if (reply) return { type: "interactive", body: reply };
+
+  const poll = part("pollCreationMessage") ?? part("pollCreationMessageV3");
+  const pollName = asString(poll?.name);
+  if (pollName) return { type: "poll", body: pollName };
+
+  return null;
 }
 
-/**
- * Recorre el payload oficial. No valida firma (eso es el paso anterior/siguiente).
- */
+function timestampOf(value: unknown): string {
+  const direct = asString(value);
+  if (direct) return direct;
+  const long = asRecord(value);
+  return asString(long?.low) ?? "";
+}
+
 export function extractWhatsAppInboundMessages(
   payload: unknown
 ): WhatsAppInboundExtracted[] {
   const root = asRecord(payload);
-  if (!root) return [];
-  if (asString(root.object) !== "whatsapp_business_account") return [];
+  if (!root || eventName(root) !== "messages.upsert") return [];
+  const instanceName = asString(root.instance);
+  if (!instanceName) return [];
 
+  const owner = phoneFromJid(root.sender);
+  const items = Array.isArray(root.data) ? root.data : [root.data];
   const extracted: WhatsAppInboundExtracted[] = [];
 
-  for (const entryItem of asArray(root.entry)) {
-    const entry = asRecord(entryItem);
-    if (!entry) continue;
-    const wabaId = asString(entry.id);
+  for (const item of items) {
+    const data = asRecord(item);
+    const key = asRecord(data?.key);
+    const message = asRecord(data?.message);
+    if (!data || !key || !message) continue;
+    if (key.fromMe === true) continue;
 
-    for (const changeItem of asArray(entry.changes)) {
-      const change = asRecord(changeItem);
-      if (!change) continue;
-      const field = asString(change.field);
-      if (field && field !== "messages") continue;
+    const from = senderPhone(key);
+    const messageId = asString(key.id);
+    if (!from || !messageId || from === owner) continue;
 
-      const value = asRecord(change.value);
-      if (!value) continue;
-      if (asString(value.messaging_product) && value.messaging_product !== "whatsapp") {
-        continue;
-      }
+    const content = extractBody(message);
+    if (!content) continue;
+    const profileName = asString(data.pushName);
 
-      const metadata = asRecord(value.metadata);
-      const phoneNumberId = asString(metadata?.phone_number_id);
-      if (!phoneNumberId) continue;
-      const displayPhoneNumber = asString(metadata?.display_phone_number);
-      const contacts = asArray(value.contacts);
-
-      for (const messageItem of asArray(value.messages)) {
-        const message = asRecord(messageItem);
-        if (!message) continue;
-        if (message.errors) continue;
-
-        const from = asString(message.from);
-        const messageId = asString(message.id);
-        if (!from || !messageId) continue;
-        if (
-          displayPhoneNumber &&
-          from.replace(/\D/g, "") === displayPhoneNumber.replace(/\D/g, "")
-        ) {
-          continue;
-        }
-
-        const body = extractBody(message);
-        if (!body) continue;
-        const profileName = profileNameFor(contacts, from);
-
-        extracted.push({
-          ...(wabaId ? { wabaId } : {}),
-          phoneNumberId,
-          ...(displayPhoneNumber ? { displayPhoneNumber } : {}),
-          from,
-          ...(profileName ? { profileName } : {}),
-          messageId,
-          timestamp: asString(message.timestamp) ?? "",
-          type: asString(message.type) ?? "unknown",
-          body,
-        });
-      }
-    }
+    extracted.push({
+      instanceName,
+      from,
+      ...(profileName ? { profileName } : {}),
+      messageId,
+      timestamp: timestampOf(data.messageTimestamp),
+      type: content.type,
+      body: content.body,
+    });
   }
 
   return extracted;
 }
 
-export function collectWhatsAppPhoneNumberIds(payload: unknown): string[] {
+export function extractWhatsAppConnectionUpdate(
+  payload: unknown
+): { linked: boolean; ownerPhone?: string } | null {
   const root = asRecord(payload);
-  if (!root) return [];
-  const ids = new Set<string>();
-
-  for (const entryItem of asArray(root.entry)) {
-    const entry = asRecord(entryItem);
-    if (!entry) continue;
-    for (const changeItem of asArray(entry.changes)) {
-      const change = asRecord(changeItem);
-      const value = asRecord(change?.value);
-      const metadata = asRecord(value?.metadata);
-      const phoneNumberId = asString(metadata?.phone_number_id);
-      if (phoneNumberId) ids.add(phoneNumberId);
-    }
+  if (!root || eventName(root) !== "connection.update") return null;
+  const data = asRecord(root.data);
+  const state = (asString(data?.state) ?? asString(data?.status))?.toLowerCase();
+  if (state === "open") {
+    const ownerPhone = phoneFromJid(data?.wuid) ?? phoneFromJid(root.sender);
+    return { linked: true, ...(ownerPhone ? { ownerPhone } : {}) };
   }
-
-  return [...ids];
+  if (state === "close" || state === "closed" || state === "refused") {
+    return { linked: false };
+  }
+  return null;
 }
 
 export function occurredAtFromWhatsAppTimestamp(
@@ -213,4 +196,16 @@ export function occurredAtFromWhatsAppTimestamp(
   const seconds = Number(timestamp);
   if (!Number.isFinite(seconds) || seconds <= 0) return fallbackIso;
   return new Date(seconds * 1000).toISOString();
+}
+
+/** Destinatario desde externalThreadId (`instancia:telefono`). */
+export function parseWhatsAppRecipientFromThreadId(
+  externalThreadId: string | undefined
+): string | null {
+  const raw = externalThreadId?.trim();
+  if (!raw) return null;
+  const idx = raw.indexOf(":");
+  if (idx <= 0 || idx >= raw.length - 1) return null;
+  const phone = raw.slice(idx + 1).replace(/\D/g, "");
+  return phone || null;
 }
