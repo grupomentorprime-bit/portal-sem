@@ -60,6 +60,7 @@ export {
   ensureGrowthOpportunityIndexes,
   ensureGrowthPersonaIndexes,
 } from "./indexes";
+export { ensureOptionalUniqueIndex } from "./optional-unique-index";
 export {
   createMongoGrowthPersonaStore,
   openGrowthPersonaStore,

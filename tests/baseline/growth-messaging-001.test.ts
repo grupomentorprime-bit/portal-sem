@@ -358,6 +358,48 @@ describe("OT-GROWTH-MESSAGING-001 — migración", () => {
     assert.equal(migration018GrowthMessaging.id, "018-growth-messaging");
   });
 
+  it("un segundo mensaje sin solicitud del cliente se guarda (si hay Mongo)", async () => {
+    loadTestMongoEnv();
+    const uri = process.env.MONGODB_URI;
+    const dbName = uri ? isolatedDatabaseName(import.meta.url) : undefined;
+    if (!uri || !dbName) {
+      assert.ok(true);
+      return;
+    }
+    const client = new MongoClient(uri);
+    await client.connect();
+    try {
+      const db = client.db(dbName);
+      await ensureGrowthMessagingIndexes(db);
+      const now = new Date().toISOString();
+      const conversation = {
+        _id: "conv-optional",
+        tenantId: "tenant-optional",
+        personaId: "persona-optional",
+        channel: "whatsapp" as const,
+        status: "open" as const,
+        createdAt: now,
+        updatedAt: now,
+      };
+      await db.collection("growth_conversaciones").insertOne(conversation as never);
+      const message = {
+        tenantId: conversation.tenantId,
+        conversationId: conversation._id,
+        channel: conversation.channel,
+        direction: "inbound" as const,
+        body: "hola",
+        status: "received" as const,
+        occurredAt: now,
+        createdAt: now,
+      };
+      await db.collection("growth_mensajes").insertOne({ _id: "msg-1", ...message } as never);
+      await db.collection("growth_mensajes").insertOne({ _id: "msg-2", ...message } as never);
+      assert.equal(await db.collection("growth_mensajes").countDocuments({}), 2);
+    } finally {
+      await client.close();
+    }
+  });
+
   it("ensureGrowthMessagingIndexes es idempotente (si hay Mongo)", async () => {
     loadTestMongoEnv();
     const uri = process.env.MONGODB_URI;

@@ -212,6 +212,25 @@ export function MensajesInboxClient({
     bottomRef.current?.scrollIntoView({ block: "end" });
   }, [thread?.id, thread?.messages.length]);
 
+  useEffect(() => {
+    let timer: number | undefined;
+    const refresh = () => {
+      if (document.visibilityState !== "visible" || draft.trim() || sending) return;
+      router.refresh();
+    };
+    const schedule = () => {
+      if (timer !== undefined) window.clearInterval(timer);
+      if (document.visibilityState !== "visible") return;
+      timer = window.setInterval(refresh, 4000);
+    };
+    schedule();
+    document.addEventListener("visibilitychange", schedule);
+    return () => {
+      if (timer !== undefined) window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", schedule);
+    };
+  }, [draft, router, sending]);
+
   const openConversation = (id: string) => {
     const params = new URLSearchParams();
     if (q.trim()) params.set("q", q.trim());
