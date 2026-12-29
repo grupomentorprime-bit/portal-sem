@@ -31,6 +31,8 @@ describe("gate de CI preparado", () => {
     const dockerfile = readFileSync("Dockerfile", "utf8");
     assert.match(dockerfile, /run-mandatory-checks\.ts/);
     assert.match(dockerfile, /start-if-released\.mjs/);
+    const dockerignore = readFileSync(".dockerignore", "utf8");
+    assert.match(dockerignore, /^!docs\/seguridad\/csp-runtime-evidence\.json$/m);
     const success = releaseGateRecord("success");
     const failure = releaseGateRecord("failure");
     assert.equal(success.deployAllowedByThisRepo, true);
