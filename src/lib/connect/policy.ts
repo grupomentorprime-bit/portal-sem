@@ -179,6 +179,105 @@ export function isDeskOrigin(value: string | null | undefined): value is string 
   return url.hostname === "localhost" || url.hostname === "127.0.0.1";
 }
 
+/** Growth OS recibe Connect en su propio origen. Cumple no entra aquí. */
+export function isGrowthOsReceiverOrigin(value: string | null | undefined): value is string {
+  return isStandaloneProductOrigin(value);
+}
+
+function loopbackHost(hostname: string): boolean {
+  return hostname === "localhost" || hostname === "127.0.0.1";
+}
+
+function sameLocalDesk(left: string, right: string): boolean {
+  try {
+    const a = new URL(left);
+    const b = new URL(right);
+    return (
+      a.protocol === b.protocol &&
+      a.port === b.port &&
+      loopbackHost(a.hostname) &&
+      loopbackHost(b.hostname)
+    );
+  } catch {
+    return false;
+  }
+}
+
+export type GrowthOsConnectIdentity = {
+  appId: string;
+  userId: string;
+  tenantId: string;
+  email: string;
+  displayName: string;
+  tenantName: string;
+};
+
+/** Identidad que NELZURI entrega en el canje. Sin correo no hay persona. */
+export function parseGrowthOsConnectExchange(value: unknown): GrowthOsConnectIdentity | null {
+  if (!value || typeof value !== "object") return null;
+  const body = value as Record<string, unknown>;
+  if (body.ok !== true) return null;
+  const appId = typeof body.appId === "string" ? body.appId.trim() : "";
+  const userId = typeof body.userId === "string" ? body.userId.trim() : "";
+  const tenantId = typeof body.tenantId === "string" ? body.tenantId.trim() : "";
+  const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+  if (!appId || !userId || !tenantId || !email.includes("@")) return null;
+  const displayName =
+    typeof body.displayName === "string" && body.displayName.trim()
+      ? body.displayName.trim()
+      : email;
+  const tenantName =
+    typeof body.tenantName === "string" && body.tenantName.trim()
+      ? body.tenantName.trim()
+      : tenantId;
+  return { appId, userId, tenantId, email, displayName, tenantName };
+}
+
+/** Escritorio real: NELZURI. Este origen ya no hospeda la mesa. */
+export function nelzuriEscritorioHref(
+  env: Record<string, string | undefined> = process.env
+): string {
+  const configured = normalizeOrigin(env.NELZURI_APP_URL);
+  if (configured && isDeskOrigin(configured)) return `${configured}/escritorio`;
+  return env.NODE_ENV === "production"
+    ? "https://app.mentorprime.cl/escritorio"
+    : "http://localhost:3001/escritorio";
+}
+
+const GROWTH_OS_CONNECT_LANDING: Record<string, string> = {
+  "growth-os": "/admin",
+  admision: "/admin/portal/admission",
+  "asuntos-estudiantiles": "/admin/portal/asuntos-estudiantiles",
+  congreso: "/admin/portal/congreso-varones",
+};
+
+/** Panel que abre el canje. Un canal ajeno no entra. */
+export function growthOsConnectLanding(appId: string | null | undefined): string | null {
+  const id = appId?.trim() ?? "";
+  return GROWTH_OS_CONNECT_LANDING[id] ?? null;
+}
+
+/**
+ * Emisor del código hacia Growth OS: el escritorio NELZURI, nunca este mismo origen.
+ * En local basta el loopback. En producción hace falta el origen configurado o uno publicado.
+ */
+export function nelzuriConnectIssuer(input: {
+  originHeader: string | null;
+  destinationOrigin: string;
+  configuredDesk: string | null;
+  nodeEnv: string | undefined;
+}): string | null {
+  const issuer = normalizeOrigin(input.originHeader);
+  const destination = normalizeOrigin(input.destinationOrigin);
+  if (!issuer || !destination || issuer === destination || !isDeskOrigin(issuer)) return null;
+  const configured = normalizeOrigin(input.configuredDesk);
+  if (configured) return sameLocalDesk(issuer, configured) || issuer === configured ? issuer : null;
+  if (input.nodeEnv === "production") return isPublishedDeskOrigin(issuer) ? issuer : null;
+  const hostname = new URL(issuer).hostname;
+  if (hostname === "localhost" || hostname === "127.0.0.1") return issuer;
+  return isPublishedDeskOrigin(issuer) ? issuer : null;
+}
+
 /**
  * Plan y llave explícitos. Un campo ausente no se rellena con el default del escritorio.
  */

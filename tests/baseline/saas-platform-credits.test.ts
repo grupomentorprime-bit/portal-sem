@@ -122,19 +122,19 @@ function containsLegacyProductName(text: string): string | null {
 
 describe("OT-GROWTH-PROD-003 — helper y defaults", () => {
   it("reescribe nombres de producto heredados; copy propio no se pisa", () => {
-    assert.equal(PLATFORM_DISPLAY_NAME, "NELZURI");
-    assert.equal(PLATFORM_CREDITS, "NELZURI");
+    assert.equal(PLATFORM_DISPLAY_NAME, "Growth OS");
+    assert.equal(PLATFORM_CREDITS, "Growth OS");
     assert.equal(
       rewriteLegacyPlatformProductName(
         "Desarrollado por Grupo Mentor Prime · Learning OS"
       ),
-      "Desarrollado por Grupo Mentor Prime · NELZURI"
+      "Desarrollado por Grupo Mentor Prime · Growth OS"
     );
     assert.equal(
       rewriteLegacyPlatformProductName("Desarrollado con AprendeHoy Learning OS"),
-      "Desarrollado con NELZURI"
+      "Desarrollado con Growth OS"
     );
-    assert.equal(rewriteLegacyPlatformProductName("Portal SEM"), "NELZURI");
+    assert.equal(rewriteLegacyPlatformProductName("Portal SEM"), "Growth OS");
     assert.equal(
       rewriteLegacyPlatformProductName("Crédito de Academia Norte"),
       "Crédito de Academia Norte"
@@ -162,7 +162,7 @@ describe("OT-GROWTH-PROD-003 — helper y defaults", () => {
     assert.ok(normalized);
     assert.equal(
       normalized.portalCopy.footerCredits,
-      "Desarrollado por Grupo Mentor Prime · NELZURI"
+      "Desarrollado por Grupo Mentor Prime · Growth OS"
     );
     assert.equal(
       containsLegacyProductName(normalized.portalCopy.footerCredits),

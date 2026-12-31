@@ -37,7 +37,7 @@ describe("OT-GROWTH-SEM-LEGACY-FIX-001 — defaults globales SEM", () => {
     assert.match(login, /PLATFORM_DISPLAY_NAME/);
     assert.match(login, /title:/);
     assert.doesNotMatch(login, /getSiteMetadata|getSiteConfig|seo\.title/);
-    assert.equal(PLATFORM_DISPLAY_NAME, "NELZURI");
+    assert.equal(PLATFORM_DISPLAY_NAME, "Growth OS");
   });
 
   it("E. updateSiteConfig exige tenantId; sin fallback silencioso a SEM", () => {
@@ -130,7 +130,7 @@ describe("OT-GROWTH-SEM-LEGACY-FIX-001 — defaults globales SEM", () => {
     assert.doesNotMatch(adl.displayName, /Portal SEM|Seminario|NELZURI/);
 
     const from = formatFromHeader(platform.displayName, "noreply@growth.example");
-    assert.match(from, /NELZURI/);
+    assert.match(from, /Growth OS/);
     assert.doesNotMatch(from, /Portal SEM/);
 
     const identitySrc = readSrc("src/lib/notifications/identity.ts");

@@ -151,7 +151,7 @@ describe("OT-GROWTH-SAAS-006 — plantilla y T001", () => {
     assert.equal(containsSemMarker(seoDescriptionFromConfig(testSite) ?? ""), false);
 
     const empty = createDefaultSiteConfig();
-    assert.equal(seoTitleFromConfig(empty), "NELZURI");
+    assert.equal(seoTitleFromConfig(empty), "Growth OS");
     assert.doesNotMatch(seoTitleFromConfig(empty), /Seminario|ADL|Cumple/);
     assert.equal(containsSemMarker(seoTitleFromConfig(empty)), false);
     assert.notEqual(seoTitleFromConfig(empty), SEM_SITE_IDENTITY.seo.title);

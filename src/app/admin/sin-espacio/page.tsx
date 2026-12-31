@@ -18,7 +18,7 @@ export default async function SinEspacioPage() {
   }
 
   if (hasPlatformOperatorCapability(session.user)) {
-    redirect("/escritorio");
+    redirect("/admin");
   }
 
   if (session.membership && session.session.tenantId?.trim()) {

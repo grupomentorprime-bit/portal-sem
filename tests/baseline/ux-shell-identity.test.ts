@@ -57,7 +57,7 @@ describe("OT-GROWTH-UX-SHELL-002 — identidad y shell", () => {
     assert.doesNotMatch(login, /ProductAuthFrame/);
     assert.match(noSpace, /ProductAuthFrame/);
     assert.match(platformLayout, /ProductAuthFrame/);
-    assert.equal(PLATFORM_DISPLAY_NAME, "NELZURI");
+    assert.equal(PLATFORM_DISPLAY_NAME, "Growth OS");
   });
 
   it("SEM/ADL conservan pack de identidad aparte del default NELZURI", () => {

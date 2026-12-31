@@ -28,48 +28,48 @@ function readSrc(rel: string): string {
 }
 
 describe("OT-GROWTH-AUTH-ENTRY-FIX-002 — resolvePostAuthDestination", () => {
-  it("A · operador + membresía SEM → /escritorio", () => {
+  it("A · operador + membresía SEM → /admin", () => {
     assert.equal(
       resolvePostAuthDestination({
         hasSpace: true,
         isPlatformOperator: true,
         next: "/admin",
       }),
-      "/escritorio"
+      "/admin"
     );
   });
 
-  it("B · operador + varias membresías → /escritorio", () => {
+  it("B · operador + varias membresías → /admin", () => {
     assert.equal(
       resolvePostAuthDestination({
         hasSpace: true,
         isPlatformOperator: true,
         next: null,
       }),
-      "/escritorio"
+      "/admin"
     );
   });
 
-  it("C · usuario normal + solo SEM → /escritorio", () => {
+  it("C · usuario normal + solo SEM → /admin", () => {
     assert.equal(
       resolvePostAuthDestination({
         hasSpace: true,
         isPlatformOperator: false,
         next: null,
       }),
-      "/escritorio"
+      "/admin"
     );
     assert.equal(pickActiveTenantId([{ tenantId: SEM, joinedAt: "2026-01-01T00:00:00.000Z" }]), SEM);
   });
 
-  it("D · usuario normal + solo ADL → /escritorio (ADL activo vía picker)", () => {
+  it("D · usuario normal + solo ADL → /admin (ADL activo vía picker)", () => {
     assert.equal(
       resolvePostAuthDestination({
         hasSpace: true,
         isPlatformOperator: false,
         next: null,
       }),
-      "/escritorio"
+      "/admin"
     );
     assert.equal(pickActiveTenantId([{ tenantId: ADL, joinedAt: "2026-01-01T00:00:00.000Z" }]), ADL);
   });
@@ -86,7 +86,7 @@ describe("OT-GROWTH-AUTH-ENTRY-FIX-002 — resolvePostAuthDestination", () => {
         isPlatformOperator: false,
         next: null,
       }),
-      "/escritorio"
+      "/admin"
     );
   });
 
@@ -117,7 +117,7 @@ describe("OT-GROWTH-AUTH-ENTRY-FIX-002 — resolvePostAuthDestination", () => {
         isPlatformOperator: false,
         next: "/platform",
       }),
-      "/escritorio"
+      "/admin"
     );
     assert.equal(
       resolvePostAuthDestination({
@@ -145,14 +145,14 @@ describe("OT-GROWTH-AUTH-ENTRY-FIX-002 — resolvePostAuthDestination", () => {
     );
   });
 
-  it("operador sin Espacio → /escritorio; next profundo /platform se conserva", () => {
+  it("operador sin Espacio → /platform; next profundo /platform se conserva", () => {
     assert.equal(
       resolvePostAuthDestination({
         hasSpace: false,
         isPlatformOperator: true,
         next: null,
       }),
-      "/escritorio"
+      "/platform"
     );
     assert.equal(
       resolvePostAuthDestination({
@@ -190,8 +190,8 @@ describe("OT-GROWTH-AUTH-ENTRY-FIX-002 — un solo resolver en puntos de entrada
     assert.match(login, /resolvePostAuthDestination/);
     assert.match(login, /redirectTo/);
 
-    assert.match(landing, /Operador de plataforma/);
-    assert.match(landing, /return DESKTOP_HOME/);
+    assert.match(landing, /isPlatformOperator/);
+    assert.match(landing, /return SPACE_HOME/);
     // Prioridad operador antes de hasSpace → /admin
     const opIdx = landing.indexOf("if (input.isPlatformOperator)");
     const noSpaceIdx = landing.indexOf("if (!input.hasSpace)");

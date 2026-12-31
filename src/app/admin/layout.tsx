@@ -207,7 +207,7 @@ export default async function AdminLayout({
     !isNoSpaceRoute &&
     !isUnitScopedAdminPathAllowed(pathname, enabledAppIds)
   ) {
-    redirect(growthOs ? "/admin" : "/escritorio");
+    redirect("/admin");
   }
 
   const publicOrigin = hasSpace

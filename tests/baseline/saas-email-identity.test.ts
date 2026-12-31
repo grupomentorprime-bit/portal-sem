@@ -190,7 +190,7 @@ describe("OT-GROWTH-PROD-002 — identidad del Espacio", () => {
     assert.doesNotMatch(JSON.stringify(adl), /Seminario Eclesiástico Mayor/);
     assert.doesNotMatch(JSON.stringify(adl), /seminarioipn/);
 
-    assert.equal(none.displayName, "NELZURI");
+    assert.equal(none.displayName, "Growth OS");
     assert.equal(none.replyTo, undefined);
     assert.doesNotMatch(none.displayName, /SEM/);
     assert.doesNotMatch(none.displayName, /Seminario/);
@@ -535,7 +535,7 @@ describe("OT-GROWTH-PROD-002 — fixture Mongo aislado", () => {
         configFromSiteDoc(fixtureDoc),
         fixtureDomains
       );
-      assert.equal(fixture.displayName, "NELZURI");
+      assert.equal(fixture.displayName, "Growth OS");
       assert.equal(fixture.origin, `http://${FIX_HOST}`);
       assert.doesNotMatch(fixture.displayName, /Seminario/);
       assert.doesNotMatch(JSON.stringify(fixture), /seminarioipn/);

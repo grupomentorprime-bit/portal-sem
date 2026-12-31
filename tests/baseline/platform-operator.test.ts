@@ -278,14 +278,14 @@ describe("OT-GROWTH-PROD-005 — superficie y guard", () => {
     }
   });
 
-  it("landing: operador → /escritorio; next=/platform solo con capacidad", () => {
+  it("landing: operador → /admin; next=/platform solo con capacidad", () => {
     assert.equal(
       resolvePostAuthDestination({
         hasSpace: false,
         isPlatformOperator: true,
         next: null,
       }),
-      "/escritorio"
+      "/platform"
     );
     assert.equal(
       resolvePostAuthDestination({
@@ -293,7 +293,7 @@ describe("OT-GROWTH-PROD-005 — superficie y guard", () => {
         isPlatformOperator: true,
         next: null,
       }),
-      "/escritorio"
+      "/admin"
     );
     assert.equal(
       resolvePostAuthDestination({
@@ -301,7 +301,7 @@ describe("OT-GROWTH-PROD-005 — superficie y guard", () => {
         isPlatformOperator: true,
         next: "/admin",
       }),
-      "/escritorio"
+      "/admin"
     );
     assert.equal(
       resolvePostAuthDestination({
@@ -317,7 +317,7 @@ describe("OT-GROWTH-PROD-005 — superficie y guard", () => {
         isPlatformOperator: false,
         next: "/platform",
       }),
-      "/escritorio"
+      "/admin"
     );
     assert.equal(
       resolvePostAuthDestination({
