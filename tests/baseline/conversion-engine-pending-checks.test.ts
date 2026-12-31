@@ -19,8 +19,8 @@ import { createMemoryGrowthPersonaStore } from "../../src/core/growth/memory-sto
 import { createMemoryGrowthOpportunityWorkflow } from "../../src/core/growth/opportunity-workflow-port";
 import { transitionGrowthOpportunity } from "../../src/core/growth/transition-opportunity";
 import { createMemoryGrowthWhatsAppConnectionStore } from "../../src/core/growth/whatsapp/memory-store";
-import { signWhatsAppHubBody } from "../../src/core/growth/whatsapp/crypto";
-import { receiveWhatsAppCloudWebhook } from "../../src/core/growth/whatsapp/receive";
+import { seedWhatsAppConnection, whatsappTextPayload } from "./whatsapp-fixtures";
+import { receiveWhatsAppWebhook } from "../../src/core/growth/whatsapp/receive";
 import type { AuthContext } from "../../src/types/identity";
 
 function auth(permissions: string[]): AuthContext {
@@ -234,44 +234,17 @@ describe("conversion engine comprobaciones pendientes", () => {
     assert.equal(form.oportunidad.status, "open");
 
     const connections = createMemoryGrowthWhatsAppConnectionStore();
-    await connections.upsert({
-      _id: "wa-conn",
-      tenantId,
-      phoneNumberId: "pn-campana",
-      verifyToken: "verify",
-      appSecret: "secret",
-      enabled: true,
-      createdAt: "2026-10-18T04:00:00.000Z",
-      updatedAt: "2026-10-18T04:00:00.000Z",
-    });
-    const rawBody = JSON.stringify({
-      object: "whatsapp_business_account",
-      entry: [
-        {
-          id: "waba",
-          changes: [
-            {
-              field: "messages",
-              value: {
-                messaging_product: "whatsapp",
-                metadata: { display_phone_number: "56900000000", phone_number_id: "pn-campana" },
-                contacts: [{ profile: { name: "WhatsApp Campaña" }, wa_id: "56933330001" }],
-                messages: [
-                  {
-                    from: "56933330001",
-                    id: "wamid-campana",
-                    timestamp: "1757260800",
-                    type: "text",
-                    text: { body: "hola" },
-                  },
-                ],
-              },
-            },
-          ],
-        },
-      ],
-    });
-    const received = await receiveWhatsAppCloudWebhook(
+    await seedWhatsAppConnection(connections, { tenantId, instanceName: "wa-campana", webhookSecret: "secret" });
+    const rawBody = JSON.stringify(
+      whatsappTextPayload({
+        instanceName: "wa-campana",
+        from: "56933330001",
+        messageId: "wa-msg-campana",
+        body: "hola",
+        profileName: "WhatsApp Campaña",
+      })
+    );
+    const received = await receiveWhatsAppWebhook(
       {
         connections,
         personas,
@@ -279,9 +252,8 @@ describe("conversion engine comprobaciones pendientes", () => {
         oportunidades: stores.oportunidades,
         workflow,
         funnels: directory,
-        platformAppSecret: "secret",
       },
-      { rawBody, signatureHeader: signWhatsAppHubBody(rawBody, "secret") }
+      { rawBody, secretHeader: "secret" }
     );
     assert.equal(received.ok, true);
     if (!received.ok) return;

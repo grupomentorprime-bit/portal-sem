@@ -80,7 +80,7 @@ function preview(doc: Document, extra: string[] = []): Document {
     "status",
     "typeKey",
     "summary",
-    "phoneNumberId",
+    "instanceName",
     "displayPhoneNumber",
     "personaId",
     "oportunidadId",
@@ -329,20 +329,20 @@ async function collectCandidates(db: Db): Promise<{
     .find({
       $or: [
         { captureTag: { $in: [...CAPTURE_TAGS] } },
-        { phoneNumberId: { $regex: "^capture-pn-" } },
+        { instanceName: { $regex: "^capture-pn-" } },
       ],
     })
     .toArray();
   for (const d of wa) {
     const byTag = (CAPTURE_TAGS as readonly string[]).includes(String(d.captureTag || ""));
-    const byPn = String(d.phoneNumberId || "").startsWith("capture-pn-");
+    const byPn = String(d.instanceName || "").startsWith("capture-pn-");
     candidates.push(
       toCandidate(
         "growth_whatsapp_connections",
         d,
         byTag
           ? `captureTag=${d.captureTag}`
-          : `phoneNumberId=${d.phoneNumberId} (patrón capture-pn-)`,
+          : `instanceName=${d.instanceName} (patrón capture-pn-)`,
         byTag || byPn
       )
     );

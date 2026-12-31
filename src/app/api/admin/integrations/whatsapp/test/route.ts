@@ -1,6 +1,6 @@
 /**
  * OT-GROWTH-MESSAGING-005 — probar conexión WhatsApp del Espacio.
- * Respuesta humana; sin detalles técnicos de Meta.
+ * Respuesta humana; sin detalles técnicos del proveedor.
  */
 
 import { NextResponse } from "next/server";

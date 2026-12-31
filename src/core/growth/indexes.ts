@@ -3,8 +3,9 @@
  * Idempotente (createIndex / IndexOptionsConflict).
  */
 
-import type { Db } from "mongodb";
+import type { Collection, Db, Document } from "mongodb";
 import { oncePerDatabase } from "./once-per-db";
+import { ensureOptionalUniqueIndex } from "./optional-unique-index";
 import { GROWTH_FUNNELS_COLLECTION } from "./funnel-types";
 import {
   GROWTH_ACTIVIDADES_COLLECTION,
@@ -16,8 +17,7 @@ import {
 export type EnsureIndexResult = "created" | "exists";
 
 async function ensureIndex(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  collection: { createIndex: (keys: Record<string, 1 | -1>, options?: any) => Promise<string> },
+  collection: Collection<Document>,
   keys: Record<string, 1 | -1>,
   options: {
     name: string;
@@ -25,6 +25,15 @@ async function ensureIndex(
     sparse?: boolean;
   }
 ): Promise<EnsureIndexResult> {
+  const fields = Object.keys(keys);
+  if (options.unique && options.sparse && fields.length > 1) {
+    return ensureOptionalUniqueIndex(
+      collection,
+      keys,
+      options.name,
+      fields[fields.length - 1]
+    );
+  }
   try {
     const indexOptions: {
       name: string;

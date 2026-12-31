@@ -1,5 +1,5 @@
 /**
- * OT-GROWTH-MESSAGING-003 — responder WhatsApp (Cloud API outbound).
+ * OT-GROWTH-MESSAGING-003 — responder WhatsApp (envío por Evolution API).
  */
 import { isolatedDatabaseName, loadTestProcessEnv } from "./mongo-isolation";
 
@@ -14,17 +14,16 @@ import {
   createMemoryGrowthWhatsAppConnectionStore,
   ensureGrowthConversation,
   ensureGrowthMessagingIndexes,
-  evaluateWhatsAppServiceWindow,
   GROWTH_MESSAGE_SENT_EVENT,
   parseWhatsAppRecipientFromThreadId,
   recordGrowthInboundMessage,
   sendWhatsAppReply,
   toPublicWhatsAppConnection,
-  upsertGrowthWhatsAppConnection,
-  type WhatsAppCloudApiPort,
+  type EvolutionApiPort,
 } from "../../src/core/growth";
 import { migration020GrowthWhatsAppOutbound } from "../../src/core/migrations/020-growth-whatsapp-outbound";
 import { MIGRATIONS } from "../../src/core/migrations/registry";
+import { seedWhatsAppConnection } from "./whatsapp-fixtures";
 
 
 function loadTestMongoEnv(): void {
@@ -35,44 +34,27 @@ function readSrc(rel: string): string {
   return readFileSync(resolve(process.cwd(), rel), "utf8");
 }
 
-function mockCloudApi(
-  impl: WhatsAppCloudApiPort["sendTextMessage"]
-): WhatsAppCloudApiPort & { calls: number } {
+function mockApi(impl: EvolutionApiPort["sendTextMessage"]) {
   const api = {
     calls: 0,
-    async sendTextMessage(
-      input: Parameters<WhatsAppCloudApiPort["sendTextMessage"]>[0]
-    ) {
+    async sendTextMessage(input: Parameters<EvolutionApiPort["sendTextMessage"]>[0]) {
       api.calls += 1;
       return impl(input);
-    },
-    async probePhoneNumber() {
-      return { ok: true as const };
     },
   };
   return api;
 }
 
-async function seedSpace(opts?: {
-  accessToken?: string | null;
-  enabled?: boolean;
-}) {
+async function seedSpace(opts?: { enabled?: boolean }) {
   const messaging = createMemoryGrowthMessagingStore();
   const connections = createMemoryGrowthWhatsAppConnectionStore();
   const eventBus = createMemoryGrowthEventBus();
 
-  const upserted = await upsertGrowthWhatsAppConnection(connections, {
+  await seedWhatsAppConnection(connections, {
     tenantId: "space-a",
-    phoneNumberId: "pn-a",
-    verifyToken: "verify-a",
-    appSecret: "secret-a",
-    ...(opts?.accessToken === null
-      ? {}
-      : { accessToken: opts?.accessToken ?? "token-envio-a" }),
+    instanceName: "pn-a",
     enabled: opts?.enabled ?? true,
-    now: "2026-09-07T10:00:00.000Z",
   });
-  assert.equal(upserted.ok, true);
 
   const ensured = await ensureGrowthConversation(messaging, {
     tenantId: "space-a",
@@ -90,7 +72,7 @@ async function seedSpace(opts?: {
     channel: "whatsapp",
     conversationId: ensured.conversation._id,
     body: "Hola",
-    externalMessageId: "wamid.in-1",
+    externalMessageId: "wa.in-1",
     occurredAt: "2026-09-07T12:00:00.000Z",
   });
 
@@ -102,46 +84,9 @@ async function seedSpace(opts?: {
   };
 }
 
-describe("OT-GROWTH-MESSAGING-003 — ventana", () => {
-  it("abre 24h desde el último inbound y parsea destinatario del hilo", () => {
-    const open = evaluateWhatsAppServiceWindow({
-      lastInbound: {
-        _id: "m1",
-        tenantId: "t",
-        conversationId: "c",
-        channel: "whatsapp",
-        direction: "inbound",
-        body: "hola",
-        status: "received",
-        occurredAt: "2026-09-07T12:00:00.000Z",
-        createdAt: "2026-09-07T12:00:00.000Z",
-      },
-      now: "2026-09-08T11:59:00.000Z",
-    });
-    assert.equal(open.open, true);
-
-    const closed = evaluateWhatsAppServiceWindow({
-      lastInbound: {
-        _id: "m1",
-        tenantId: "t",
-        conversationId: "c",
-        channel: "whatsapp",
-        direction: "inbound",
-        body: "hola",
-        status: "received",
-        occurredAt: "2026-09-07T12:00:00.000Z",
-        createdAt: "2026-09-07T12:00:00.000Z",
-      },
-      now: "2026-09-08T12:00:01.000Z",
-    });
-    assert.equal(closed.open, false);
-    if (closed.open) throw new Error("expected closed");
-    assert.equal(closed.reason, "window_expired");
-
-    assert.equal(
-      parseWhatsAppRecipientFromThreadId("pn-a:56911112222"),
-      "56911112222"
-    );
+describe("OT-GROWTH-MESSAGING-003 — destinatario", () => {
+  it("parsea destinatario del hilo", () => {
+    assert.equal(parseWhatsAppRecipientFromThreadId("pn-a:56911112222"), "56911112222");
     assert.equal(parseWhatsAppRecipientFromThreadId(undefined), null);
   });
 });
@@ -150,16 +95,15 @@ describe("OT-GROWTH-MESSAGING-003 — envío", () => {
   it("envía, guarda saliente y mantiene la conversación", async () => {
     const { messaging, connections, eventBus, conversationId } =
       await seedSpace();
-    const cloudApi = mockCloudApi(async (input) => {
-      assert.equal(input.phoneNumberId, "pn-a");
-      assert.equal(input.accessToken, "token-envio-a");
+    const api = mockApi(async (input) => {
+      assert.equal(input.instanceName, "pn-a");
       assert.equal(input.to, "56911112222");
       assert.equal(input.body, "Claro, te ayudo");
-      return { ok: true, externalMessageId: "wamid.out-1" };
+      return { ok: true, externalMessageId: "wa.out-1" };
     });
 
     const result = await sendWhatsAppReply(
-      { messaging, connections, cloudApi, eventBus },
+      { messaging, connections, api, eventBus },
       {
         tenantId: "space-a",
         conversationId,
@@ -175,24 +119,24 @@ describe("OT-GROWTH-MESSAGING-003 — envío", () => {
     assert.equal(result.message.direction, "outbound");
     assert.equal(result.message.status, "sent");
     assert.equal(result.message.body, "Claro, te ayudo");
-    assert.equal(result.message.externalMessageId, "wamid.out-1");
+    assert.equal(result.message.externalMessageId, "wa.out-1");
     assert.equal(result.message.conversationId, conversationId);
     assert.equal(result.conversation.lastMessageAt, "2026-09-07T12:30:00.000Z");
     assert.equal(result.published, true);
     assert.equal(eventBus.events.length, 1);
     assert.equal(eventBus.events[0].type, GROWTH_MESSAGE_SENT_EVENT);
-    assert.equal(cloudApi.calls, 1);
+    assert.equal(api.calls, 1);
   });
 
   it("aísla por tenant: conversación de otro Espacio no envía", async () => {
     const { messaging, connections, conversationId } = await seedSpace();
-    const cloudApi = mockCloudApi(async () => ({
+    const api = mockApi(async () => ({
       ok: true,
-      externalMessageId: "wamid.x",
+      externalMessageId: "wa.x",
     }));
 
     const result = await sendWhatsAppReply(
-      { messaging, connections, cloudApi },
+      { messaging, connections, api },
       {
         tenantId: "space-b",
         conversationId,
@@ -203,19 +147,19 @@ describe("OT-GROWTH-MESSAGING-003 — envío", () => {
     assert.equal(result.ok, false);
     if (result.ok) throw new Error("expected fail");
     assert.equal(result.reason, "conversation_not_found");
-    assert.equal(cloudApi.calls, 0);
+    assert.equal(api.calls, 0);
   });
 
-  it("Meta rechaza: no finge enviado y conserva fallo", async () => {
+  it("El proveedor rechaza: no finge enviado y conserva fallo", async () => {
     const { messaging, connections, conversationId } = await seedSpace();
-    const cloudApi = mockCloudApi(async () => ({
+    const api = mockApi(async () => ({
       ok: false,
       code: "131026",
       message: "Message undeliverable",
     }));
 
     const result = await sendWhatsAppReply(
-      { messaging, connections, cloudApi },
+      { messaging, connections, api },
       {
         tenantId: "space-a",
         conversationId,
@@ -237,13 +181,13 @@ describe("OT-GROWTH-MESSAGING-003 — envío", () => {
   it("reintento con mismo clientRequestId no duplica un envío exitoso", async () => {
     const { messaging, connections, conversationId } = await seedSpace();
     let seq = 0;
-    const cloudApi = mockCloudApi(async () => {
+    const api = mockApi(async () => {
       seq += 1;
-      return { ok: true, externalMessageId: `wamid.out-${seq}` };
+      return { ok: true, externalMessageId: `wa.out-${seq}` };
     });
 
     const first = await sendWhatsAppReply(
-      { messaging, connections, cloudApi },
+      { messaging, connections, api },
       {
         tenantId: "space-a",
         conversationId,
@@ -255,7 +199,7 @@ describe("OT-GROWTH-MESSAGING-003 — envío", () => {
     assert.equal(first.ok, true);
 
     const second = await sendWhatsAppReply(
-      { messaging, connections, cloudApi },
+      { messaging, connections, api },
       {
         tenantId: "space-a",
         conversationId,
@@ -268,8 +212,8 @@ describe("OT-GROWTH-MESSAGING-003 — envío", () => {
     if (!second.ok || !first.ok) throw new Error("expected ok");
     assert.equal(second.duplicated, true);
     assert.equal(second.message._id, first.message._id);
-    assert.equal(second.message.externalMessageId, "wamid.out-1");
-    assert.equal(cloudApi.calls, 1);
+    assert.equal(second.message.externalMessageId, "wa.out-1");
+    assert.equal(api.calls, 1);
 
     const outbound = [...messaging.messages.values()].filter(
       (m) => m.direction === "outbound"
@@ -280,16 +224,16 @@ describe("OT-GROWTH-MESSAGING-003 — envío", () => {
   it("reintento tras fallo reutiliza el mismo mensaje y puede enviar", async () => {
     const { messaging, connections, conversationId } = await seedSpace();
     let failOnce = true;
-    const cloudApi = mockCloudApi(async () => {
+    const api = mockApi(async () => {
       if (failOnce) {
         failOnce = false;
         return { ok: false, code: "500", message: "temporary" };
       }
-      return { ok: true, externalMessageId: "wamid.out-retry" };
+      return { ok: true, externalMessageId: "wa.out-retry" };
     });
 
     const failed = await sendWhatsAppReply(
-      { messaging, connections, cloudApi },
+      { messaging, connections, api },
       {
         tenantId: "space-a",
         conversationId,
@@ -301,7 +245,7 @@ describe("OT-GROWTH-MESSAGING-003 — envío", () => {
     assert.equal(failed.ok, false);
 
     const ok = await sendWhatsAppReply(
-      { messaging, connections, cloudApi },
+      { messaging, connections, api },
       {
         tenantId: "space-a",
         conversationId,
@@ -319,8 +263,8 @@ describe("OT-GROWTH-MESSAGING-003 — envío", () => {
     if (failed.ok) throw new Error("expected failed");
     assert.equal(ok.message._id, failed.message._id);
     assert.equal(ok.message.status, "sent");
-    assert.equal(ok.message.externalMessageId, "wamid.out-retry");
-    assert.equal(cloudApi.calls, 2);
+    assert.equal(ok.message.externalMessageId, "wa.out-retry");
+    assert.equal(api.calls, 2);
 
     const outbound = [...messaging.messages.values()].filter(
       (m) => m.direction === "outbound"
@@ -328,24 +272,13 @@ describe("OT-GROWTH-MESSAGING-003 — envío", () => {
     assert.equal(outbound.length, 1);
   });
 
-  it("sin accessToken o conexión deshabilitada → connection_unavailable", async () => {
-    const noToken = await seedSpace({ accessToken: null });
-    const cloudApi = mockCloudApi(async () => ({
-      ok: true,
-      externalMessageId: "x",
-    }));
+  it("sin conexión o conexión deshabilitada → connection_unavailable", async () => {
+    const missing = await seedSpace();
+    await missing.connections.deleteByTenantId("space-a");
+    const api = mockApi(async () => ({ ok: true, externalMessageId: "x" }));
     const r1 = await sendWhatsAppReply(
-      {
-        messaging: noToken.messaging,
-        connections: noToken.connections,
-        cloudApi,
-      },
-      {
-        tenantId: "space-a",
-        conversationId: noToken.conversationId,
-        body: "Hola",
-        now: "2026-09-07T12:30:00.000Z",
-      }
+      { messaging: missing.messaging, connections: missing.connections, api },
+      { tenantId: "space-a", conversationId: missing.conversationId, body: "Hola" }
     );
     assert.equal(r1.ok, false);
     if (r1.ok) throw new Error("expected unavailable");
@@ -356,7 +289,7 @@ describe("OT-GROWTH-MESSAGING-003 — envío", () => {
       {
         messaging: disabled.messaging,
         connections: disabled.connections,
-        cloudApi,
+        api,
       },
       {
         tenantId: "space-a",
@@ -368,58 +301,37 @@ describe("OT-GROWTH-MESSAGING-003 — envío", () => {
     assert.equal(r2.ok, false);
     if (r2.ok) throw new Error("expected unavailable");
     assert.equal(r2.reason, "connection_unavailable");
-    assert.equal(cloudApi.calls, 0);
+    assert.equal(api.calls, 0);
   });
 
-  it("fuera de ventana: no inventa envío; registra template_required", async () => {
+  it("responde aunque el último mensaje entrante tenga días", async () => {
     const { messaging, connections, conversationId } = await seedSpace();
-    const cloudApi = mockCloudApi(async () => ({
-      ok: true,
-      externalMessageId: "should-not",
-    }));
-
+    const api = mockApi(async () => ({ ok: true, externalMessageId: "late" }));
     const result = await sendWhatsAppReply(
-      { messaging, connections, cloudApi },
-      {
-        tenantId: "space-a",
-        conversationId,
-        body: "Fuera de ventana",
-        clientRequestId: "req-window",
-        now: "2026-09-09T12:00:00.000Z",
-      }
+      { messaging, connections, api },
+      { tenantId: "space-a", conversationId, body: "Hola de nuevo", now: "2026-09-12T12:00:00.000Z" }
     );
-    assert.equal(result.ok, false);
-    if (result.ok) throw new Error("expected template");
-    assert.equal(result.reason, "template_required");
-    assert.equal(result.message.status, "failed");
-    assert.equal(result.message.failureCode, "template_required");
-    assert.equal(cloudApi.calls, 0);
+    assert.equal(result.ok, true);
+    assert.equal(api.calls, 1);
   });
 });
 
 describe("OT-GROWTH-MESSAGING-003 — seguridad / frontera", () => {
   it("vista pública no expone tokens", async () => {
     const connections = createMemoryGrowthWhatsAppConnectionStore();
-    const upserted = await upsertGrowthWhatsAppConnection(connections, {
+    const connection = await seedWhatsAppConnection(connections, {
       tenantId: "space-a",
-      phoneNumberId: "pn-a",
-      verifyToken: "verify-secreto",
-      appSecret: "app-secreto",
-      accessToken: "access-secreto",
+      instanceName: "pn-a",
+      webhookSecret: "secreto-xyz",
     });
-    assert.equal(upserted.ok, true);
-    if (!upserted.ok) throw new Error("upsert failed");
-    const pub = toPublicWhatsAppConnection(upserted.connection);
-    assert.equal("accessToken" in pub, false);
-    assert.equal("verifyToken" in pub, false);
-    assert.equal("appSecret" in pub, false);
-    assert.equal(pub.hasAccessToken, true);
-    assert.equal(JSON.stringify(pub).includes("access-secreto"), false);
+    const pub = toPublicWhatsAppConnection(connection);
+    assert.equal("webhookSecret" in pub, false);
+    assert.equal(JSON.stringify(pub).includes("secreto-xyz"), false);
   });
 
   it("secretos solo servidor; API reply no loguea tokens", () => {
     const persist = readSrc("src/lib/growth/whatsapp-connections.ts");
-    assert.match(persist, /accessTokenEncrypted/);
+    assert.match(persist, /webhookSecretEncrypted/);
     assert.match(persist, /encryptSecret/);
 
     const reply = readSrc(
@@ -429,7 +341,7 @@ describe("OT-GROWTH-MESSAGING-003 — seguridad / frontera", () => {
     assert.match(reply, /sendWhatsAppReply/);
     assert.equal(reply.includes("console.log"), false);
     assert.equal(reply.includes("NEXT_PUBLIC"), false);
-    assert.equal(reply.includes("accessToken"), false);
+    assert.equal(reply.includes("EVOLUTION_API_KEY"), false);
 
     const send = readSrc("src/core/growth/whatsapp/send-reply.ts");
     assert.match(send, /GROWTH_MESSAGE_SENT_EVENT/);

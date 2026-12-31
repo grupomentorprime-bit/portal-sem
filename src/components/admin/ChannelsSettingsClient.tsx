@@ -1,11 +1,10 @@
 "use client";
 
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Check } from "lucide-react";
 import { NetworkTile, type NetworkId } from "@/components/brand/NetworkMark";
-import { MetaPagesChannels } from "@/components/admin/MetaPagesChannels";
 import { useDeferredEffect } from "@/hooks/use-deferred-effect";
-import { Button, Input, Label, Modal } from "@/components/ui";
+import { Button, Modal } from "@/components/ui";
 import { PLATFORM_DISPLAY_NAME } from "@/core/branding/display";
 import { aek } from "@/components/admin/kit/utils/tokens";
 import type {
@@ -18,52 +17,36 @@ import {
   GROWTH_CHANNELS_COMPLETE_CONNECTION_LABEL,
   GROWTH_CHANNELS_CONNECT_LABEL,
   GROWTH_CHANNELS_DISCONNECT_LABEL,
-  GROWTH_CHANNELS_MANAGE_LABEL,
-  GROWTH_CHANNELS_META_UNAVAILABLE,
   GROWTH_CHANNELS_NUMBER_LABEL,
   GROWTH_CHANNELS_PAUSE_LABEL,
   GROWTH_CHANNELS_RECEIVES_LABEL,
   GROWTH_CHANNELS_RESUME_LABEL,
-  GROWTH_CHANNELS_TECHNICAL_FALLBACK_LABEL,
   GROWTH_CHANNELS_TEST_FAIL,
   GROWTH_CHANNELS_TEST_LABEL,
   GROWTH_CHANNELS_TEST_OK,
+  GROWTH_CHANNELS_UNAVAILABLE,
   GROWTH_CHANNELS_UPDATED_LABEL,
   GROWTH_CHANNELS_VIEW_MESSAGES_LABEL,
   GROWTH_CHANNELS_WHATSAPP_LABEL,
 } from "@/lib/growth/labels";
-import {
-  isFacebookSdkReady,
-  launchWhatsAppEmbeddedSignupReady,
-  loadFacebookSdk,
-  submitWhatsAppEmbeddedSignupComplete,
-} from "@/lib/growth/whatsapp-embedded-signup-client";
-import {
-  CHILE_PHONE_EXAMPLE,
-  formatChilePhoneDisplay,
-  formatChilePhoneInput,
-  normalizeChilePhone,
-} from "@/lib/experience/forms/phone-chile";
 import { cn } from "@/lib/utils";
 
 type TestStatus = "idle" | "testing" | "success" | "error";
-type SaveStatus = "idle" | "saving" | "error";
 type ChannelStatus = WhatsAppChannelAdminView["status"];
 
-interface MetaSessionPublic {
-  ready: boolean;
-  appId: string | null;
-  esConfigId: string | null;
-  missing: string[];
+interface ChannelPayload {
+  ok?: boolean;
+  error?: string;
+  message?: string;
+  available?: boolean;
+  connection?: GrowthWhatsAppConnectionPublic | null;
+  channel?: WhatsAppChannelAdminView;
+  qrCode?: string | null;
 }
 
-interface ManageForm {
-  phoneNumberId: string;
-  displayPhoneNumber: string;
-  verifyToken: string;
-  appSecret: string;
-  accessToken: string;
-}
+const CHANNEL_ENDPOINT = "/api/admin/integrations/whatsapp";
+const STATUS_POLL_MS = 3000;
+const QR_REFRESH_EVERY = 8;
 
 const FUTURE_CHANNELS: {
   id: string;
@@ -71,6 +54,18 @@ const FUTURE_CHANNELS: {
   label: string;
   description: string;
 }[] = [
+  {
+    id: "instagram",
+    network: "instagram",
+    label: "Instagram",
+    description: "Mensajes directos de la cuenta",
+  },
+  {
+    id: "facebook",
+    network: "facebook",
+    label: "Facebook",
+    description: "Conversaciones de Messenger de la página",
+  },
   {
     id: "site-chat",
     network: "chat",
@@ -85,26 +80,17 @@ const FUTURE_CHANNELS: {
   },
 ];
 
-function formatVisiblePhone(value: string): string {
-  const trimmed = value.trim();
-  if (!trimmed) return "";
-  return formatChilePhoneInput(trimmed);
-}
-
-function toStoredVisiblePhone(value: string): string {
-  const trimmed = value.trim();
-  if (!trimmed) return "";
-  return normalizeChilePhone(trimmed) ?? formatChilePhoneDisplay(trimmed) ?? trimmed;
-}
-
-function emptyForm(): ManageForm {
-  return {
-    phoneNumberId: "",
-    displayPhoneNumber: "",
-    verifyToken: "",
-    appSecret: "",
-    accessToken: "",
-  };
+async function requestChannel(
+  path: string,
+  init?: RequestInit
+): Promise<{ status: number; data: ChannelPayload }> {
+  try {
+    const res = await fetch(path, { cache: "no-store", ...init });
+    const data = ((await res.json().catch(() => null)) ?? {}) as ChannelPayload;
+    return { status: res.status, data };
+  } catch {
+    return { status: 0, data: {} };
+  }
 }
 
 function formatUpdatedAt(iso: string | null): string | null {
@@ -217,72 +203,38 @@ function SecondaryDivider() {
 export function ChannelsSettingsClient() {
   const [loading, setLoading] = useState(true);
   const [forbidden, setForbidden] = useState(false);
+  const [available, setAvailable] = useState(false);
   const [channel, setChannel] = useState<WhatsAppChannelAdminView | null>(null);
   const [connection, setConnection] =
     useState<GrowthWhatsAppConnectionPublic | null>(null);
-  const [meta, setMeta] = useState<MetaSessionPublic | null>(null);
-  const [connectState, setConnectState] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [testStatus, setTestStatus] = useState<TestStatus>("idle");
   const [testMessage, setTestMessage] = useState("");
-  const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
-  const [manageOpen, setManageOpen] = useState(false);
-  const [manageMode, setManageMode] = useState<"connect" | "manage">("manage");
-  const [form, setForm] = useState<ManageForm>(emptyForm());
   const [toggling, setToggling] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
-  const [showTechnical, setShowTechnical] = useState(false);
+  const [qrOpen, setQrOpen] = useState(false);
+  const [qrCode, setQrCode] = useState<string | null>(null);
+  const hasQrRef = useRef(false);
 
-  const applyPayload = useCallback(
-    (data: {
-      connection?: GrowthWhatsAppConnectionPublic | null;
-      channel?: WhatsAppChannelAdminView;
-      meta?: MetaSessionPublic;
-      state?: string | null;
-    }) => {
-      if ("connection" in data) setConnection(data.connection ?? null);
-      if (data.channel) setChannel(data.channel);
-      if (data.meta) setMeta(data.meta);
-      if ("state" in data) {
-        setConnectState(
-          typeof data.state === "string" && data.state.trim()
-            ? data.state
-            : null
-        );
-      }
-    },
-    []
-  );
+  const applyPayload = useCallback((data: ChannelPayload) => {
+    if ("connection" in data) setConnection(data.connection ?? null);
+    if (data.channel) setChannel(data.channel);
+    if (typeof data.available === "boolean") setAvailable(data.available);
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
     setForbidden(false);
     setError("");
-    const res = await fetch("/api/admin/integrations/whatsapp/meta/session");
-    const data = await res.json();
-    if (res.status === 403 || res.status === 401) {
+    const { status, data } = await requestChannel(CHANNEL_ENDPOINT);
+    if (status === 403 || status === 401) {
       setForbidden(true);
       setLoading(false);
       return;
     }
     if (!data.ok) {
-      // Fallback a lectura legacy si el endpoint Meta falla.
-      const legacy = await fetch("/api/admin/integrations/whatsapp");
-      const legacyData = await legacy.json();
-      if (legacy.status === 403 || legacy.status === 401) {
-        setForbidden(true);
-        setLoading(false);
-        return;
-      }
-      if (!legacyData.ok) {
-        setError(data.error ?? "No se pudo cargar los canales.");
-        setLoading(false);
-        return;
-      }
-      applyPayload(legacyData);
-      setMeta({ ready: false, appId: null, esConfigId: null, missing: [] });
-      setConnectState(null);
+      setError(data.error ?? "No se pudo cargar los canales.");
       setLoading(false);
       return;
     }
@@ -294,205 +246,96 @@ export function ChannelsSettingsClient() {
     void load();
   }, [load]);
 
-  // Precargar FB SDK cuando la sesión Meta está lista — FB.login debe ser
-  // síncrono en el click (sin await previo) o Meta cae a scope=openid.
-  useDeferredEffect(() => {
-    const appId = meta?.appId?.trim() ?? "";
-    if (!meta?.ready || !/^\d{5,}$/.test(appId)) return;
-    void loadFacebookSdk(appId).catch(() => {
-      /* el click reintentará / pedirá segundo click */
+  const requestQr = useCallback(async () => {
+    const { data } = await requestChannel(`${CHANNEL_ENDPOINT}/connect`, {
+      method: "POST",
     });
-  }, [meta?.ready, meta?.appId]);
+    if (!data.ok) {
+      setError(data.error ?? "No se pudo iniciar la conexión de WhatsApp.");
+      return false;
+    }
+    applyPayload(data);
+    if (data.connection?.linked) {
+      setQrOpen(false);
+      setQrCode(null);
+      return true;
+    }
+    hasQrRef.current = Boolean(data.qrCode);
+    setQrCode(data.qrCode ?? null);
+    setQrOpen(true);
+    return true;
+  }, [applyPayload]);
 
-  function openTechnical(mode: "connect" | "manage") {
-    setManageMode(mode);
-    setForm({
-      phoneNumberId: connection?.phoneNumberId ?? "",
-      displayPhoneNumber: formatVisiblePhone(
-        connection?.displayPhoneNumber ?? ""
-      ),
-      verifyToken: "",
-      appSecret: "",
-      accessToken: "",
-    });
-    setSaveStatus("idle");
+  useEffect(() => {
+    if (!qrOpen) return;
+    let cancelled = false;
+    let ticks = 0;
+    let timer: ReturnType<typeof setTimeout>;
+
+    async function poll() {
+      ticks += 1;
+      const { data } = await requestChannel(CHANNEL_ENDPOINT);
+      if (cancelled) return;
+      if (data.ok) {
+        applyPayload(data);
+        if (data.connection?.linked) {
+          setQrOpen(false);
+          setQrCode(null);
+          return;
+        }
+      }
+      if (!hasQrRef.current || ticks % QR_REFRESH_EVERY === 0) {
+        await requestQr();
+        if (cancelled) return;
+      }
+      timer = setTimeout(() => void poll(), STATUS_POLL_MS);
+    }
+
+    timer = setTimeout(() => void poll(), STATUS_POLL_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [qrOpen, applyPayload, requestQr]);
+
+  async function handleConnect() {
+    setConnecting(true);
     setError("");
-    // En conectar, mostrar de entrada lo que falta (IDs y secretos).
-    setShowTechnical(mode === "connect");
-    setManageOpen(true);
+    await requestQr();
+    setConnecting(false);
   }
 
-  function handleConnectMeta() {
-    setError("");
-
-    const appId = meta?.appId?.trim() ?? "";
-    const esConfigId = meta?.esConfigId?.trim() ?? "";
-    // Guardia: sin config_id numérico FB.login cae a scope=openid (error Meta).
-    if (
-      !meta?.ready ||
-      !connectState ||
-      !/^\d{5,}$/.test(appId) ||
-      !/^\d{5,}$/.test(esConfigId)
-    ) {
-      setConnecting(true);
-      void (async () => {
-        const sessionRes = await fetch(
-          "/api/admin/integrations/whatsapp/meta/session"
-        );
-        const sessionData = await sessionRes.json();
-        if (!sessionData.ok) {
-          setError(sessionData.error ?? GROWTH_CHANNELS_META_UNAVAILABLE);
-          setConnecting(false);
-          return;
-        }
-        applyPayload(sessionData);
-        const nextAppId =
-          typeof sessionData.meta?.appId === "string"
-            ? sessionData.meta.appId.trim()
-            : "";
-        if (sessionData.meta?.ready && /^\d{5,}$/.test(nextAppId)) {
-          try {
-            await loadFacebookSdk(nextAppId);
-          } catch {
-            /* ignore — pedimos segundo click */
-          }
-          setError(
-            "Autorizador de Meta listo. Pulsá Conectar WhatsApp otra vez."
-          );
-          setConnecting(false);
-          return;
-        }
-        setError(GROWTH_CHANNELS_META_UNAVAILABLE);
-        setConnecting(false);
-        openTechnical("connect");
-      })();
-      return;
-    }
-
-    if (!isFacebookSdkReady(appId)) {
-      setConnecting(true);
-      void loadFacebookSdk(appId)
-        .then(() => {
-          setError(
-            "Autorizador de Meta listo. Pulsá Conectar WhatsApp otra vez."
-          );
-          setConnecting(false);
-        })
-        .catch(() => {
-          setError("No se pudo iniciar el autorizador de Meta.");
-          setConnecting(false);
-        });
-      return;
-    }
-
-    // FB.login síncrono en el click — no await previo (evita fallback openid).
-    setConnecting(true);
-    const state = connectState;
-    void launchWhatsAppEmbeddedSignupReady({ appId, esConfigId }).then(
-      async (launched) => {
-        if (!launched.ok) {
-          if (launched.reason !== "cancelled") {
-            setError(launched.message);
-          }
-          setConnecting(false);
-          return;
-        }
-
-        const complete = await submitWhatsAppEmbeddedSignupComplete({
-          state,
-          code: launched.code,
-          assets: launched.assets,
-        });
-        if (!complete.ok) {
-          setError(complete.error);
-          setConnecting(false);
-          return;
-        }
-
-        applyPayload(
-          complete.data as {
-            connection?: GrowthWhatsAppConnectionPublic | null;
-            channel?: WhatsAppChannelAdminView;
-          }
-        );
-        setConnecting(false);
-      }
-    );
+  function closeQr() {
+    setQrOpen(false);
+    setQrCode(null);
   }
 
   async function handleDisconnect() {
     setDisconnecting(true);
     setError("");
-    const res = await fetch(
-      "/api/admin/integrations/whatsapp/meta/disconnect",
-      { method: "POST" }
-    );
-    const data = await res.json();
+    const { data } = await requestChannel(CHANNEL_ENDPOINT, {
+      method: "DELETE",
+    });
     if (!data.ok) {
       setError(data.error ?? "No se pudo desconectar WhatsApp.");
       setDisconnecting(false);
       return;
     }
     applyPayload(data);
+    setTestMessage("");
     setDisconnecting(false);
   }
 
-  async function handleSave(e: React.FormEvent) {
-    e.preventDefault();
-    setSaveStatus("saving");
-    setError("");
-
-    const phoneNumberId =
-      form.phoneNumberId.trim() || connection?.phoneNumberId?.trim() || "";
-    if (!phoneNumberId) {
-      setSaveStatus("error");
-      setError("El identificador del número es obligatorio.");
-      return;
-    }
-
-    const payload: Record<string, string | boolean> = {
-      phoneNumberId,
-      enabled: connection?.enabled ?? true,
-    };
-    if (form.displayPhoneNumber.trim()) {
-      payload.displayPhoneNumber = toStoredVisiblePhone(
-        form.displayPhoneNumber
-      );
-    }
-    if (form.verifyToken.trim()) payload.verifyToken = form.verifyToken.trim();
-    if (form.appSecret.trim()) payload.appSecret = form.appSecret.trim();
-    if (form.accessToken.trim()) payload.accessToken = form.accessToken.trim();
-
-    const res = await fetch("/api/admin/integrations/whatsapp", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    const data = await res.json();
-    if (!data.ok) {
-      setSaveStatus("error");
-      setError(data.error ?? "No se pudo guardar la configuración.");
-      return;
-    }
-    applyPayload(data);
-    setSaveStatus("idle");
-    setManageOpen(false);
-  }
-
   async function handleToggleEnabled() {
-    if (!connection?.phoneNumberId) return;
+    if (!connection) return;
     setToggling(true);
     setError("");
     const nextEnabled = !connection.enabled;
-    const res = await fetch("/api/admin/integrations/whatsapp", {
+    const { data } = await requestChannel(CHANNEL_ENDPOINT, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        phoneNumberId: connection.phoneNumberId,
-        enabled: nextEnabled,
-      }),
+      body: JSON.stringify({ enabled: nextEnabled }),
     });
-    const data = await res.json();
     if (!data.ok) {
       setError(data.error ?? "No se pudo actualizar el estado.");
       setToggling(false);
@@ -506,10 +349,10 @@ export function ChannelsSettingsClient() {
     setTestStatus("testing");
     setTestMessage("");
     setError("");
-    const res = await fetch("/api/admin/integrations/whatsapp/test", {
-      method: "POST",
-    });
-    const data = await res.json();
+    const { data } = await requestChannel(
+      "/api/admin/integrations/whatsapp/test",
+      { method: "POST" }
+    );
     if (!data.ok) {
       setTestStatus("error");
       setTestMessage(data.error ?? GROWTH_CHANNELS_TEST_FAIL);
@@ -535,15 +378,14 @@ export function ChannelsSettingsClient() {
   const status = channel?.status ?? "not_connected";
   const updatedLabel = formatUpdatedAt(channel?.updatedAt ?? null);
   const statusLabel = channel?.statusLabel ?? "No conectado";
-  const metaReady = Boolean(meta?.ready);
 
   const primaryAction =
     status === "not_connected" || status === "incomplete" ? (
       <Button
         type="button"
         variant="primary"
-        onClick={() => void handleConnectMeta()}
-        disabled={connecting}
+        onClick={() => void handleConnect()}
+        disabled={connecting || !available}
       >
         {connecting
           ? "Conectando…"
@@ -567,16 +409,7 @@ export function ChannelsSettingsClient() {
     );
 
   const secondaryItems: Array<{ key: string; node: ReactNode }> = [];
-  if (status === "not_connected") {
-    secondaryItems.push({
-      key: "technical",
-      node: (
-        <SecondaryAction onClick={() => openTechnical("connect")}>
-          {GROWTH_CHANNELS_TECHNICAL_FALLBACK_LABEL}
-        </SecondaryAction>
-      ),
-    });
-  } else {
+  if (status !== "not_connected") {
     if (status !== "connected") {
       secondaryItems.push({
         key: "messages",
@@ -587,14 +420,6 @@ export function ChannelsSettingsClient() {
         ),
       });
     }
-    secondaryItems.push({
-      key: "manage",
-      node: (
-        <SecondaryAction onClick={() => openTechnical("manage")}>
-          {GROWTH_CHANNELS_MANAGE_LABEL}
-        </SecondaryAction>
-      ),
-    });
     secondaryItems.push({
       key: "disconnect",
       node: (
@@ -629,20 +454,6 @@ export function ChannelsSettingsClient() {
           </SecondaryAction>
         ),
       });
-    } else if (status === "incomplete") {
-      secondaryItems.push({
-        key: "pause",
-        node: (
-          <SecondaryAction
-            onClick={() => void handleToggleEnabled()}
-            disabled={toggling}
-          >
-            {connection?.enabled
-              ? GROWTH_CHANNELS_PAUSE_LABEL
-              : GROWTH_CHANNELS_RESUME_LABEL}
-          </SecondaryAction>
-        ),
-      });
     }
   }
 
@@ -655,7 +466,6 @@ export function ChannelsSettingsClient() {
         )}
         data-channel="whatsapp"
         data-status={status}
-        data-meta-ready={metaReady ? "true" : "false"}
       >
         <div
           className="pointer-events-none absolute inset-y-0 left-0 w-1 bg-[var(--color-success)]"
@@ -683,8 +493,11 @@ export function ChannelsSettingsClient() {
               data-channel-phone
             >
               <span className="sr-only">{GROWTH_CHANNELS_NUMBER_LABEL}: </span>
-              {formatVisiblePhone(channel.displayPhoneNumber) ||
-                channel.displayPhoneNumber}
+              {channel.displayPhoneNumber}
+            </p>
+          ) : status === "incomplete" ? (
+            <p className="max-w-xl text-sm leading-relaxed text-muted">
+              Escanea el código QR con tu teléfono para terminar de vincular WhatsApp.
             </p>
           ) : status !== "not_connected" ? (
             <p className="text-sm text-muted">
@@ -692,8 +505,8 @@ export function ChannelsSettingsClient() {
             </p>
           ) : (
             <p className="max-w-xl text-sm leading-relaxed text-muted">
-              Conectá WhatsApp Business con Meta. Autorizás el negocio y el
-              número; {PLATFORM_DISPLAY_NAME} guarda la conexión de este Espacio.
+              Vincula tu WhatsApp escaneando un código QR. {PLATFORM_DISPLAY_NAME} recibe
+              los mensajes de este Espacio y te deja responder desde Mensajes.
             </p>
           )}
 
@@ -716,13 +529,13 @@ export function ChannelsSettingsClient() {
             </p>
           ) : null}
 
-          {!metaReady && status === "not_connected" ? (
-            <p className="text-sm text-muted" data-meta-unavailable>
-              {GROWTH_CHANNELS_META_UNAVAILABLE}
+          {!available && !error ? (
+            <p className="text-sm text-muted" data-channel-unavailable>
+              {GROWTH_CHANNELS_UNAVAILABLE}
             </p>
           ) : null}
 
-          {error ? (
+          {error && !qrOpen ? (
             <p className="text-sm text-destructive" role="alert">
               {error}
             </p>
@@ -764,8 +577,6 @@ export function ChannelsSettingsClient() {
         </div>
       </section>
 
-      <MetaPagesChannels />
-
       <section className="space-y-4" data-channels-future>
         <div>
           <h3 className="text-sm font-semibold text-foreground">
@@ -806,204 +617,49 @@ export function ChannelsSettingsClient() {
       </section>
 
       <Modal
-        open={manageOpen}
-        onClose={() => setManageOpen(false)}
-        title={
-          manageMode === "connect"
-            ? "Conectar WhatsApp"
-            : "Administrar WhatsApp"
-        }
-        description={
-          manageMode === "connect"
-            ? "Preferí el flujo guiado con Meta. Este formulario técnico es solo compatibilidad administrativa."
-            : "Actualizá el número visible o, si hace falta, renovás secretos legacy. Dejá un campo vacío para mantener el valor actual."
-        }
+        open={qrOpen}
+        onClose={closeQr}
+        title="Conectar WhatsApp"
+        description="En tu teléfono abre WhatsApp, entra a Dispositivos vinculados y escanea este código."
         size="md"
       >
-        <form onSubmit={handleSave} className="space-y-6 p-6 pt-1">
-          <div className="flex items-start gap-3 rounded-[var(--radius-md)] border border-[var(--admin-border-subtle)] bg-[var(--admin-surface-muted)] px-4 py-3">
-            <NetworkTile id="whatsapp" className="h-9 w-9 rounded-[var(--radius-sm)]" />
-            <div className="min-w-0 space-y-0.5">
-              <p className="text-sm font-medium text-foreground">
-                Configuración técnica temporal
-              </p>
-              <p className="text-xs leading-relaxed text-muted">
-                El camino principal es autorizar en Meta. Usá este formulario
-                solo si una conexión existente lo requiere.
-              </p>
-            </div>
-          </div>
-
-          <div className="space-y-5">
-            <div className="space-y-2">
-              <Label htmlFor="wa-display">Número visible</Label>
-              <Input
-                id="wa-display"
-                type="tel"
-                inputMode="tel"
-                value={form.displayPhoneNumber}
-                onChange={(e) =>
-                  setForm((prev) => ({
-                    ...prev,
-                    displayPhoneNumber: formatVisiblePhone(e.target.value),
-                  }))
-                }
-                onBlur={() =>
-                  setForm((prev) => ({
-                    ...prev,
-                    displayPhoneNumber: toStoredVisiblePhone(
-                      prev.displayPhoneNumber
-                    ),
-                  }))
-                }
-                placeholder={CHILE_PHONE_EXAMPLE}
-                autoComplete="tel"
+        <div className="flex flex-col items-center gap-4 p-6 pt-1" data-channel-qr>
+          <div className="flex h-64 w-64 items-center justify-center rounded-[var(--radius-md)] border border-[var(--admin-border-subtle)] bg-white p-2">
+            {qrCode ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={qrCode}
+                alt="Código QR para vincular WhatsApp"
+                className="h-full w-full object-contain"
               />
-              <p className="text-xs text-muted">
-                Formato Chile: {CHILE_PHONE_EXAMPLE}. Así aparece en Canales.
+            ) : (
+              <p className="px-4 text-center text-sm text-[var(--gray-600)]">
+                Generando el código QR…
               </p>
-            </div>
-
-            <button
-              type="button"
-              className="text-sm text-muted underline-offset-2 hover:text-foreground hover:underline"
-              onClick={() => setShowTechnical((v) => !v)}
-            >
-              {showTechnical
-                ? "Ocultar identificadores y secretos"
-                : "Mostrar identificadores y secretos"}
-            </button>
-
-            {showTechnical ? (
-              <>
-                {manageMode === "connect" ? (
-                  <div className="space-y-2">
-                    <Label htmlFor="wa-phone-id">Identificador del número</Label>
-                    <Input
-                      id="wa-phone-id"
-                      value={form.phoneNumberId}
-                      onChange={(e) =>
-                        setForm((prev) => ({
-                          ...prev,
-                          phoneNumberId: e.target.value,
-                        }))
-                      }
-                      required
-                      autoComplete="off"
-                    />
-                  </div>
-                ) : null}
-
-                <div className="space-y-4 rounded-[var(--radius-md)] border border-[var(--admin-border-subtle)] bg-background px-4 py-4">
-                  <div>
-                    <p className="text-sm font-medium text-foreground">
-                      Credenciales
-                    </p>
-                    <p className="mt-0.5 text-xs text-muted">
-                      {manageMode === "manage"
-                        ? "Solo completá lo que quieras renovar."
-                        : "Necesarias para la vía técnica legacy."}
-                    </p>
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="wa-verify">
-                      Token de verificación
-                      {manageMode === "manage" ? " (opcional)" : ""}
-                    </Label>
-                    <Input
-                      id="wa-verify"
-                      type="password"
-                      value={form.verifyToken}
-                      onChange={(e) =>
-                        setForm((prev) => ({
-                          ...prev,
-                          verifyToken: e.target.value,
-                        }))
-                      }
-                      required={manageMode === "connect"}
-                      autoComplete="new-password"
-                      placeholder={
-                        manageMode === "manage" && connection?.hasVerifyToken
-                          ? "Dejar vacío para mantener el actual"
-                          : undefined
-                      }
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="wa-secret">
-                      Secreto de la aplicación
-                      {manageMode === "manage" ? " (opcional)" : ""}
-                    </Label>
-                    <Input
-                      id="wa-secret"
-                      type="password"
-                      value={form.appSecret}
-                      onChange={(e) =>
-                        setForm((prev) => ({
-                          ...prev,
-                          appSecret: e.target.value,
-                        }))
-                      }
-                      required={manageMode === "connect"}
-                      autoComplete="new-password"
-                      placeholder={
-                        manageMode === "manage" && connection?.hasAppSecret
-                          ? "Dejar vacío para mantener el actual"
-                          : undefined
-                      }
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="wa-access">
-                      Token de acceso
-                      {manageMode === "manage" ? " (opcional)" : ""}
-                    </Label>
-                    <Input
-                      id="wa-access"
-                      type="password"
-                      value={form.accessToken}
-                      onChange={(e) =>
-                        setForm((prev) => ({
-                          ...prev,
-                          accessToken: e.target.value,
-                        }))
-                      }
-                      required={manageMode === "connect"}
-                      autoComplete="new-password"
-                      placeholder={
-                        manageMode === "manage" && connection?.hasAccessToken
-                          ? "Dejar vacío para mantener el actual"
-                          : undefined
-                      }
-                    />
-                  </div>
-                </div>
-              </>
-            ) : null}
+            )}
           </div>
-
-          {error && saveStatus === "error" ? (
+          <p className="text-sm text-muted" role="status">
+            Esperando que escanees el código…
+          </p>
+          {error ? (
             <p className="text-sm text-destructive" role="alert">
               {error}
             </p>
           ) : null}
-
-          <div className="flex flex-col-reverse gap-2 border-t border-[var(--admin-border-subtle)] pt-4 sm:flex-row sm:justify-end">
+          <div className="flex w-full flex-col-reverse gap-2 border-t border-[var(--admin-border-subtle)] pt-4 sm:flex-row sm:justify-end">
+            <Button type="button" variant="ghost" onClick={closeQr}>
+              Cerrar
+            </Button>
             <Button
               type="button"
-              variant="ghost"
-              onClick={() => setManageOpen(false)}
+              variant="secondary"
+              onClick={() => void handleConnect()}
+              disabled={connecting}
             >
-              Cancelar
-            </Button>
-            <Button type="submit" disabled={saveStatus === "saving"}>
-              {saveStatus === "saving" ? "Guardando…" : "Guardar"}
+              {connecting ? "Actualizando…" : "Actualizar código"}
             </Button>
           </div>
-        </form>
+        </div>
       </Modal>
     </div>
   );

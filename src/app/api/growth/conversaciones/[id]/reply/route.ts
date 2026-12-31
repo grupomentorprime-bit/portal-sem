@@ -56,7 +56,6 @@ export async function POST(request: Request, { params }: RouteParams) {
         not_whatsapp_conversation: 400,
         connection_unavailable: 409,
         recipient_unavailable: 409,
-        template_required: 409,
         provider_rejected: 502,
       };
       const messages: Record<typeof result.reason, string> = {
@@ -65,12 +64,10 @@ export async function POST(request: Request, { params }: RouteParams) {
         conversation_not_found: "Conversación no encontrada en este Espacio.",
         not_whatsapp_conversation: "La conversación no es de WhatsApp.",
         connection_unavailable:
-          "WhatsApp no está conectado o falta el token de envío en este Espacio.",
+          "WhatsApp no está conectado en este Espacio.",
         recipient_unavailable:
           "No hay número destinatario en la conversación.",
-        template_required:
-          "La respuesta libre no está permitida: hace falta una plantilla (ventana de servicio).",
-        provider_rejected: "Meta rechazó el envío.",
+        provider_rejected: "WhatsApp rechazó el envío.",
       };
 
       return NextResponse.json(
@@ -78,18 +75,6 @@ export async function POST(request: Request, { params }: RouteParams) {
           ok: false,
           reason: result.reason,
           error: messages[result.reason],
-          ...(result.reason === "template_required"
-            ? {
-                windowReason: result.windowReason,
-                ...(result.lastInboundAt
-                  ? { lastInboundAt: result.lastInboundAt }
-                  : {}),
-                ...(result.closesAt ? { closesAt: result.closesAt } : {}),
-                messageId: result.message._id,
-                status: result.message.status,
-                failureCode: result.message.failureCode,
-              }
-            : {}),
           ...(result.reason === "provider_rejected"
             ? {
                 messageId: result.message._id,

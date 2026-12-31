@@ -1,12 +1,14 @@
 /**
- * OT-GROWTH-MESSAGING-005 — comprobar conexión WhatsApp guardada (sin exponer Meta).
+ * OT-GROWTH-MESSAGING-005 — comprobar que el WhatsApp del Espacio está vinculado.
  */
 
 import type { GrowthWhatsAppConnectionStore } from "./connection-store";
-import type { WhatsAppCloudApiPort } from "./cloud-api";
-import { createHttpWhatsAppCloudApi } from "./cloud-api";
-import { getMetaAppSecret } from "./meta-platform";
-import { GROWTH_WHATSAPP_CONNECTION_SOURCE_EMBEDDED } from "./types";
+import { applyWhatsAppLinkState } from "./connection";
+import {
+  createHttpEvolutionApi,
+  isEvolutionApiConfigured,
+  type EvolutionApiPort,
+} from "./evolution-api";
 
 export type TestGrowthWhatsAppConnectionResult =
   | { ok: true }
@@ -18,7 +20,7 @@ export type TestGrowthWhatsAppConnectionResult =
 export async function testGrowthWhatsAppConnection(
   store: GrowthWhatsAppConnectionStore,
   input: { tenantId: string },
-  cloudApi: WhatsAppCloudApiPort = createHttpWhatsAppCloudApi()
+  api?: EvolutionApiPort
 ): Promise<TestGrowthWhatsAppConnectionResult> {
   const tenantId = input.tenantId?.trim();
   if (!tenantId) return { ok: false, reason: "missing_tenant" };
@@ -26,27 +28,16 @@ export async function testGrowthWhatsAppConnection(
   const connection = await store.findByTenantId(tenantId);
   if (!connection) return { ok: false, reason: "not_configured" };
 
-  const phoneNumberId = connection.phoneNumberId?.trim();
-  const accessToken = connection.accessToken?.trim();
-  const platformBacked =
-    connection.connectionSource === GROWTH_WHATSAPP_CONNECTION_SOURCE_EMBEDDED ||
-    Boolean(getMetaAppSecret());
-  const hasLegacySecrets = Boolean(
-    connection.verifyToken?.trim() && connection.appSecret?.trim()
-  );
-  if (
-    !phoneNumberId ||
-    !accessToken ||
-    (!platformBacked && !hasLegacySecrets)
-  ) {
-    return { ok: false, reason: "incomplete" };
-  }
+  const client = api ?? (isEvolutionApiConfigured() ? createHttpEvolutionApi() : null);
+  if (!client) return { ok: false, reason: "provider_rejected" };
 
-  const probe = await cloudApi.probePhoneNumber({
-    phoneNumberId,
-    accessToken,
+  const status = await client.getInstanceStatus(connection.instanceName);
+  if (!status.ok) return { ok: false, reason: "provider_rejected" };
+
+  const linked = status.exists && status.state === "open";
+  await applyWhatsAppLinkState(store, connection, {
+    linked,
+    ownerPhone: status.exists ? status.ownerPhone : undefined,
   });
-
-  if (!probe.ok) return { ok: false, reason: "provider_rejected" };
-  return { ok: true };
+  return linked ? { ok: true } : { ok: false, reason: "incomplete" };
 }

@@ -18,29 +18,29 @@ import {
 import type { GrowthMessagingStore } from "../messaging/store";
 import { upsertGrowthPersona } from "../upsert-persona";
 import type { GrowthPersonaStore } from "../store";
+import { applyWhatsAppLinkState } from "./connection";
 import type { GrowthWhatsAppConnectionStore } from "./connection-store";
-import { verifyWhatsAppHubSignature } from "./crypto";
-import { getMetaAppSecret } from "./meta-platform";
+import { verifyWhatsAppWebhookSecret } from "./crypto";
 import {
-  collectWhatsAppPhoneNumberIds,
+  extractWhatsAppConnectionUpdate,
   extractWhatsAppInboundMessages,
   occurredAtFromWhatsAppTimestamp,
+  readWhatsAppWebhookInstance,
 } from "./parse";
 import {
   GROWTH_WHATSAPP_CHANNEL,
   GROWTH_WHATSAPP_OPPORTUNITY_TYPE_KEY,
   GROWTH_WHATSAPP_SOURCE_COLLECTION,
-  type GrowthWhatsAppConnection,
   type WhatsAppInboundExtracted,
 } from "./types";
 
-export interface ReceiveWhatsAppCloudWebhookInput {
+export interface ReceiveWhatsAppWebhookInput {
   rawBody: string;
-  signatureHeader?: string | null;
+  secretHeader?: string | null;
   now?: string;
 }
 
-export interface ReceiveWhatsAppCloudWebhookDeps {
+export interface ReceiveWhatsAppWebhookDeps {
   connections: GrowthWhatsAppConnectionStore;
   personas: GrowthPersonaStore;
   messaging: GrowthMessagingStore;
@@ -55,11 +55,9 @@ export interface ReceiveWhatsAppCloudWebhookDeps {
    * (p. ej. ensure del playbook H1). Errores no deben tumbar el inbound.
    */
   onTenantResolved?: (tenantId: string) => Promise<void>;
-  /** Override de tests / inyección: App Secret de plataforma Meta. */
-  platformAppSecret?: string | null;
 }
 
-export type ReceiveWhatsAppCloudWebhookResult =
+export type ReceiveWhatsAppWebhookResult =
   | {
       ok: true;
       httpStatus: 200;
@@ -67,8 +65,8 @@ export type ReceiveWhatsAppCloudWebhookResult =
       ignored: number;
     }
   | { ok: false; httpStatus: 400; reason: "invalid_payload" }
-  | { ok: false; httpStatus: 403; reason: "invalid_signature" }
-  | { ok: false; httpStatus: 403; reason: "unknown_phone_number" };
+  | { ok: false; httpStatus: 403; reason: "invalid_secret" }
+  | { ok: false; httpStatus: 403; reason: "unknown_instance" };
 
 export interface WhatsAppReceiveItem {
   messageId: string;
@@ -92,75 +90,6 @@ function parseJsonPayload(rawBody: string): unknown | null {
   }
 }
 
-async function resolveUniqueConnection(
-  store: GrowthWhatsAppConnectionStore,
-  phoneNumberId: string
-): Promise<GrowthWhatsAppConnection | null> {
-  return store.findEnabledByPhoneNumberId(phoneNumberId);
-}
-
-async function authenticatePayload(
-  store: GrowthWhatsAppConnectionStore,
-  rawBody: string,
-  signatureHeader: string | null | undefined,
-  payload: unknown,
-  options?: { platformAppSecret?: string | null }
-): Promise<
-  | { ok: true; resolvedConnections: number; phoneNumberIds: string[] }
-  | { ok: false; reason: "invalid_signature" | "unknown_phone_number" }
-> {
-  const phoneNumberIds = collectWhatsAppPhoneNumberIds(payload);
-  if (phoneNumberIds.length === 0) {
-    return { ok: false, reason: "unknown_phone_number" };
-  }
-
-  const secrets: string[] = [];
-  const platformSecret =
-    options?.platformAppSecret !== undefined
-      ? options.platformAppSecret?.trim() || null
-      : getMetaAppSecret();
-  if (platformSecret) secrets.push(platformSecret);
-
-  let resolved = 0;
-  for (const phoneNumberId of phoneNumberIds) {
-    const connection = await resolveUniqueConnection(store, phoneNumberId);
-    if (!connection) continue;
-    resolved += 1;
-    const connectionSecret = connection.appSecret?.trim();
-    if (connectionSecret && !secrets.includes(connectionSecret)) {
-      secrets.push(connectionSecret);
-    }
-  }
-
-  // Sin ningún secreto (plataforma ni conexiones) no hay forma de autenticar.
-  if (secrets.length === 0) {
-    // Número desconocido y sin App Secret de plataforma → no se puede firmar.
-    if (resolved === 0) {
-      return { ok: false, reason: "unknown_phone_number" };
-    }
-    return { ok: false, reason: "invalid_signature" };
-  }
-
-  const signed = secrets.some((secret) =>
-    verifyWhatsAppHubSignature(rawBody, signatureHeader, secret)
-  );
-  if (!signed) {
-    return { ok: false, reason: "invalid_signature" };
-  }
-
-  // Firma válida de plataforma: ACK aunque el phone_number_id aún no esté
-  // mapeado a un Espacio. El loop de mensajes lo ignora (ignored++).
-  // Antes: 403 unknown_phone_number cortaba el POST de Meta sin persistir.
-  if (resolved === 0 && platformSecret) {
-    console.error(
-      "[Growth WhatsApp] signed inbound without enabled connection",
-      phoneNumberIds.join(",")
-    );
-  }
-
-  return { ok: true, resolvedConnections: resolved, phoneNumberIds };
-}
-
 async function resolvePersonaForInbound(
   personas: GrowthPersonaStore,
   extracted: WhatsAppInboundExtracted,
@@ -178,7 +107,7 @@ async function resolvePersonaForInbound(
       kind: "unknown",
       channel: GROWTH_WHATSAPP_CHANNEL,
       sourceCollection: GROWTH_WHATSAPP_SOURCE_COLLECTION,
-      sourceId: `${extracted.phoneNumberId}:${extracted.from}`,
+      sourceId: `${extracted.instanceName}:${extracted.from}`,
     },
     sourceCollection: GROWTH_WHATSAPP_SOURCE_COLLECTION,
     sourceId: extracted.messageId,
@@ -194,7 +123,7 @@ async function resolvePersonaForInbound(
 }
 
 function whatsappThreadId(extracted: WhatsAppInboundExtracted): string {
-  return `${extracted.phoneNumberId}:${extracted.from}`;
+  return `${extracted.instanceName}:${extracted.from}`;
 }
 
 /**
@@ -282,13 +211,13 @@ async function resolveOpportunityForInbound(
 }
 
 /**
- * Autentica el webhook, resuelve Espacio por phone_number_id, Persona por teléfono,
+ * Autentica el webhook, resuelve Espacio por instancia, Persona por teléfono,
  * abre/reutiliza Oportunidad comercial, vincula Conversación y registra inbound.
  */
-export async function receiveWhatsAppCloudWebhook(
-  deps: ReceiveWhatsAppCloudWebhookDeps,
-  input: ReceiveWhatsAppCloudWebhookInput
-): Promise<ReceiveWhatsAppCloudWebhookResult> {
+export async function receiveWhatsAppWebhook(
+  deps: ReceiveWhatsAppWebhookDeps,
+  input: ReceiveWhatsAppWebhookInput
+): Promise<ReceiveWhatsAppWebhookResult> {
   const rawBody = input.rawBody;
   if (!rawBody?.trim()) {
     return { ok: false, httpStatus: 400, reason: "invalid_payload" };
@@ -299,19 +228,40 @@ export async function receiveWhatsAppCloudWebhook(
     return { ok: false, httpStatus: 400, reason: "invalid_payload" };
   }
 
-  const auth = await authenticatePayload(
-    deps.connections,
-    rawBody,
-    input.signatureHeader,
-    payload,
-    { platformAppSecret: deps.platformAppSecret }
-  );
-  if (!auth.ok) {
-    return { ok: false, httpStatus: 403, reason: auth.reason };
+  const instanceName = readWhatsAppWebhookInstance(payload);
+  if (!instanceName) {
+    return { ok: false, httpStatus: 400, reason: "invalid_payload" };
+  }
+
+  const found = await deps.connections.findByInstanceName(instanceName);
+  if (!found) {
+    return { ok: false, httpStatus: 403, reason: "unknown_instance" };
+  }
+  if (!verifyWhatsAppWebhookSecret(input.secretHeader, found.webhookSecret)) {
+    return { ok: false, httpStatus: 403, reason: "invalid_secret" };
   }
 
   const now = input.now ?? new Date().toISOString();
+  const update = extractWhatsAppConnectionUpdate(payload);
+  if (update) {
+    await applyWhatsAppLinkState(deps.connections, found, update, now);
+    return { ok: true, httpStatus: 200, processed: [], ignored: 0 };
+  }
+
   const messages = extractWhatsAppInboundMessages(payload);
+  if (messages.length === 0) {
+    return { ok: true, httpStatus: 200, processed: [], ignored: 0 };
+  }
+  if (!found.enabled) {
+    return { ok: true, httpStatus: 200, processed: [], ignored: messages.length };
+  }
+
+  const connection = await applyWhatsAppLinkState(
+    deps.connections,
+    found,
+    { linked: true },
+    now
+  );
   const processed: WhatsAppReceiveItem[] = [];
   let ignored = 0;
   const commercial =
@@ -324,15 +274,6 @@ export async function receiveWhatsAppCloudWebhook(
       : null;
 
   for (const extracted of messages) {
-    const connection = await resolveUniqueConnection(
-      deps.connections,
-      extracted.phoneNumberId
-    );
-    if (!connection) {
-      ignored += 1;
-      continue;
-    }
-
     if (deps.onTenantResolved) {
       try {
         await deps.onTenantResolved(connection.tenantId);

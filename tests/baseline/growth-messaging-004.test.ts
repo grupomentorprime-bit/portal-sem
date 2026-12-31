@@ -81,7 +81,7 @@ describe("OT-GROWTH-MESSAGING-004 — UI humana", () => {
       "WABA",
       "webhook",
       "accessToken",
-      "verifyToken",
+      "webhookSecret",
       "phone_number_id",
       "externalMessageId",
       "externalThreadId",

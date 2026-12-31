@@ -79,8 +79,6 @@ function humanReplyError(payload: {
       return "WhatsApp no está disponible en este Espacio.";
     case "recipient_unavailable":
       return "No hay destinatario en esta conversación.";
-    case "template_required":
-      return "Ya no se puede enviar una respuesta libre en este momento.";
     case "provider_rejected":
       return GROWTH_MENSAJES_REPLY_ERROR_GENERIC;
     default:
@@ -213,6 +211,25 @@ export function MensajesInboxClient({
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ block: "end" });
   }, [thread?.id, thread?.messages.length]);
+
+  useEffect(() => {
+    let timer: number | undefined;
+    const refresh = () => {
+      if (document.visibilityState !== "visible" || draft.trim() || sending) return;
+      router.refresh();
+    };
+    const schedule = () => {
+      if (timer !== undefined) window.clearInterval(timer);
+      if (document.visibilityState !== "visible") return;
+      timer = window.setInterval(refresh, 4000);
+    };
+    schedule();
+    document.addEventListener("visibilitychange", schedule);
+    return () => {
+      if (timer !== undefined) window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", schedule);
+    };
+  }, [draft, router, sending]);
 
   const openConversation = (id: string) => {
     const params = new URLSearchParams();

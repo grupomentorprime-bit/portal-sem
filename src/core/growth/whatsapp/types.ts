@@ -1,7 +1,6 @@
 /**
- * OT-GROWTH-MESSAGING-002 / OT-GROWTH-WHATSAPP-META-001 —
- * conexión WhatsApp Cloud API por Espacio.
- * Secretos fuera del documento del Espacio (growth_space_config / tenants / site_config).
+ * Conexión WhatsApp por Espacio mediante una instancia de Evolution API.
+ * El secreto del webhook vive fuera del documento del Espacio.
  */
 
 export const GROWTH_WHATSAPP_CONNECTIONS_COLLECTION =
@@ -9,7 +8,7 @@ export const GROWTH_WHATSAPP_CONNECTIONS_COLLECTION =
 
 export const GROWTH_WHATSAPP_CHANNEL = "whatsapp" as const;
 
-export const GROWTH_WHATSAPP_SOURCE_COLLECTION = "whatsapp_cloud" as const;
+export const GROWTH_WHATSAPP_SOURCE_COLLECTION = "whatsapp" as const;
 
 /**
  * Tipo de Oportunidad comercial para inbound WhatsApp (default de plataforma).
@@ -17,53 +16,28 @@ export const GROWTH_WHATSAPP_SOURCE_COLLECTION = "whatsapp_cloud" as const;
  */
 export const GROWTH_WHATSAPP_OPPORTUNITY_TYPE_KEY = "inquiry" as const;
 
-/** Origen de la conexión: flujo oficial Meta vs formulario técnico temporal. */
-export const GROWTH_WHATSAPP_CONNECTION_SOURCE_LEGACY = "legacy_manual" as const;
-export const GROWTH_WHATSAPP_CONNECTION_SOURCE_EMBEDDED =
-  "embedded_signup" as const;
-
-export type GrowthWhatsAppConnectionSource =
-  | typeof GROWTH_WHATSAPP_CONNECTION_SOURCE_LEGACY
-  | typeof GROWTH_WHATSAPP_CONNECTION_SOURCE_EMBEDDED;
-
-/** Conexión de un número/cuenta Cloud API a un Espacio. Secretos solo en servidor. */
 export interface GrowthWhatsAppConnection {
   _id: string;
   tenantId: string;
-  /** phone_number_id de Cloud API — clave de resolución de Espacio. */
-  phoneNumberId: string;
-  /** WhatsApp Business Account ID (entry.id). */
-  wabaId?: string;
-  /** Business Portfolio ID del cliente (Embedded Signup). */
-  businessId?: string;
-  /** Número visible (no es secreto). */
+  /** Nombre de la instancia en Evolution API. */
+  instanceName: string;
+  /** Secreto que Evolution envía en cada webhook de esta instancia. */
+  webhookSecret: string;
+  /** Número vinculado (no es secreto). */
   displayPhoneNumber?: string;
-  verifyToken: string;
-  appSecret: string;
-  /**
-   * Token de acceso Cloud API (envío). Obligatorio para responder;
-   * el webhook inbound usa secret de plataforma (ES) o appSecret por conexión (legacy).
-   */
-  accessToken?: string;
-  /** Cómo se conectó el canal. Ausente = legacy_manual. */
-  connectionSource?: GrowthWhatsAppConnectionSource;
+  /** El teléfono está vinculado a la instancia. */
+  linked: boolean;
   enabled: boolean;
   createdAt: string;
   updatedAt: string;
 }
 
-/** Vista sin secretos — nunca exponer tokens al cliente. */
+/** Vista sin secretos ni identificadores técnicos. */
 export interface GrowthWhatsAppConnectionPublic {
   tenantId: string;
-  phoneNumberId: string;
-  wabaId?: string;
-  businessId?: string;
   displayPhoneNumber?: string;
+  linked: boolean;
   enabled: boolean;
-  connectionSource: GrowthWhatsAppConnectionSource;
-  hasVerifyToken: boolean;
-  hasAppSecret: boolean;
-  hasAccessToken: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -73,28 +47,19 @@ export function toPublicWhatsAppConnection(
 ): GrowthWhatsAppConnectionPublic {
   return {
     tenantId: connection.tenantId,
-    phoneNumberId: connection.phoneNumberId,
-    ...(connection.wabaId ? { wabaId: connection.wabaId } : {}),
-    ...(connection.businessId ? { businessId: connection.businessId } : {}),
     ...(connection.displayPhoneNumber
       ? { displayPhoneNumber: connection.displayPhoneNumber }
       : {}),
+    linked: connection.linked,
     enabled: connection.enabled,
-    connectionSource:
-      connection.connectionSource ?? GROWTH_WHATSAPP_CONNECTION_SOURCE_LEGACY,
-    hasVerifyToken: Boolean(connection.verifyToken?.trim()),
-    hasAppSecret: Boolean(connection.appSecret?.trim()),
-    hasAccessToken: Boolean(connection.accessToken?.trim()),
     createdAt: connection.createdAt,
     updatedAt: connection.updatedAt,
   };
 }
 
-/** Mensaje de usuario extraído del webhook oficial (sin statuses). */
+/** Mensaje entrante extraído de un evento de Evolution API. */
 export interface WhatsAppInboundExtracted {
-  wabaId?: string;
-  phoneNumberId: string;
-  displayPhoneNumber?: string;
+  instanceName: string;
   from: string;
   profileName?: string;
   messageId: string;

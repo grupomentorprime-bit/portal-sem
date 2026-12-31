@@ -1,15 +1,11 @@
 /**
- * OT-GROWTH-MESSAGING-002/003/005 / OT-GROWTH-WHATSAPP-META-001 —
- * adaptador WhatsApp Cloud API.
- * Inbound + envío + Embedded Signup + estado de canal admin.
- * Sin bot, IA ni plantillas gestionadas. Sin segundo conector.
+ * Adaptador WhatsApp sobre Evolution API.
+ * Conexión por QR, recepción, envío y estado de canal admin.
  */
 
 export {
   GROWTH_WHATSAPP_CHANNEL,
   GROWTH_WHATSAPP_CONNECTIONS_COLLECTION,
-  GROWTH_WHATSAPP_CONNECTION_SOURCE_EMBEDDED,
-  GROWTH_WHATSAPP_CONNECTION_SOURCE_LEGACY,
   GROWTH_WHATSAPP_OPPORTUNITY_TYPE_KEY,
   GROWTH_WHATSAPP_SOURCE_COLLECTION,
   toPublicWhatsAppConnection,
@@ -17,7 +13,6 @@ export {
 export type {
   GrowthWhatsAppConnection,
   GrowthWhatsAppConnectionPublic,
-  GrowthWhatsAppConnectionSource,
   WhatsAppInboundExtracted,
 } from "./types";
 
@@ -37,54 +32,53 @@ export { ensureGrowthWhatsAppIndexes } from "./indexes";
 export type { EnsureWhatsAppIndexResult } from "./indexes";
 
 export {
+  WHATSAPP_WEBHOOK_SECRET_HEADER,
+  createWhatsAppWebhookSecret,
   safeEqualString,
-  signWhatsAppHubBody,
-  verifyWhatsAppHubSignature,
+  verifyWhatsAppWebhookSecret,
+  whatsAppInstanceNameForTenant,
 } from "./crypto";
 
 export {
-  collectWhatsAppPhoneNumberIds,
+  extractWhatsAppConnectionUpdate,
   extractWhatsAppInboundMessages,
   occurredAtFromWhatsAppTimestamp,
+  parseWhatsAppRecipientFromThreadId,
 } from "./parse";
 
-export { verifyWhatsAppWebhookSubscription } from "./verify";
-export type { VerifyWhatsAppWebhookResult } from "./verify";
-
-export { upsertGrowthWhatsAppConnection } from "./upsert-connection";
+export { receiveWhatsAppWebhook } from "./receive";
 export type {
-  UpsertGrowthWhatsAppConnectionInput,
-  UpsertGrowthWhatsAppConnectionResult,
-} from "./upsert-connection";
-
-export { receiveWhatsAppCloudWebhook } from "./receive";
-export type {
-  ReceiveWhatsAppCloudWebhookDeps,
-  ReceiveWhatsAppCloudWebhookInput,
-  ReceiveWhatsAppCloudWebhookResult,
+  ReceiveWhatsAppWebhookDeps,
+  ReceiveWhatsAppWebhookInput,
+  ReceiveWhatsAppWebhookResult,
   WhatsAppReceiveItem,
 } from "./receive";
 
 export {
-  WHATSAPP_CLOUD_API_VERSION,
-  WHATSAPP_GRAPH_BASE_URL,
-  WHATSAPP_TEMPLATE_REQUIRED_CODES,
-  createHttpWhatsAppCloudApi,
-} from "./cloud-api";
+  EVOLUTION_API_ENV,
+  createHttpEvolutionApi,
+  isEvolutionApiConfigured,
+  readEvolutionApiConfig,
+  resolveWhatsAppWebhookUrl,
+} from "./evolution-api";
 export type {
-  WhatsAppCloudApiPort,
-  WhatsAppProbeInput,
-  WhatsAppProbeResult,
+  EvolutionApiConfig,
+  EvolutionApiPort,
   WhatsAppSendTextInput,
   WhatsAppSendTextResult,
-} from "./cloud-api";
+} from "./evolution-api";
 
 export {
-  WHATSAPP_CUSTOMER_SERVICE_WINDOW_MS,
-  evaluateWhatsAppServiceWindow,
-  parseWhatsAppRecipientFromThreadId,
-} from "./window";
-export type { WhatsAppServiceWindow } from "./window";
+  connectWhatsApp,
+  disconnectWhatsAppConnection,
+  setWhatsAppConnectionEnabled,
+  syncWhatsAppConnection,
+} from "./connection";
+export type {
+  ConnectWhatsAppResult,
+  DisconnectWhatsAppConnectionResult,
+  WhatsAppConnectionDeps,
+} from "./connection";
 
 export {
   GROWTH_MESSAGE_SENT_EVENT,
@@ -98,34 +92,3 @@ export type {
 
 export { testGrowthWhatsAppConnection } from "./test-connection";
 export type { TestGrowthWhatsAppConnectionResult } from "./test-connection";
-
-export {
-  META_PLATFORM_ENV,
-  getMetaAppSecret,
-  getMetaPlatformPublicConfig,
-  getMetaWebhookVerifyToken,
-  isMetaPublicId,
-  readMetaPlatformConfig,
-} from "./meta-platform";
-export type {
-  MetaPlatformConfig,
-  MetaPlatformPublicConfig,
-} from "./meta-platform";
-
-export {
-  createWhatsAppConnectState,
-  verifyWhatsAppConnectState,
-} from "./connect-state";
-export type { WhatsAppConnectStateResult } from "./connect-state";
-
-export {
-  completeWhatsAppEmbeddedSignup,
-  createHttpWhatsAppEmbeddedSignupGraph,
-  disconnectWhatsAppConnection,
-} from "./embedded-signup";
-export type {
-  CompleteWhatsAppEmbeddedSignupInput,
-  CompleteWhatsAppEmbeddedSignupResult,
-  DisconnectWhatsAppConnectionResult,
-  WhatsAppEmbeddedSignupGraphPort,
-} from "./embedded-signup";

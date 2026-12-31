@@ -24,8 +24,7 @@ import { ensureLiveGrowthFunnels } from "../src/lib/growth/funnels-live";
 import { createGrowthEventBusAdapter } from "../src/lib/growth/event-bus";
 import { getDatabase } from "../src/lib/mongodb";
 import { createMemoryGrowthWhatsAppConnectionStore } from "../src/core/growth/whatsapp/memory-store";
-import { signWhatsAppHubBody } from "../src/core/growth/whatsapp/crypto";
-import { receiveWhatsAppCloudWebhook } from "../src/core/growth/whatsapp/receive";
+import { receiveWhatsAppWebhook } from "../src/core/growth/whatsapp/receive";
 
 const PREFIX = `ce-verify-${Date.now().toString(36)}`;
 const BASE = process.env.CAPTURE_URL?.trim() || "http://localhost:3000";
@@ -518,42 +517,26 @@ async function main() {
     await connections.upsert({
       _id: `${PREFIX}-wa`,
       tenantId: TENANT_A,
-      phoneNumberId: phoneId,
-      verifyToken: "verify-temporal",
-      appSecret: "secret-temporal",
+      instanceName: phoneId,
+      webhookSecret: "secret-temporal",
+      linked: true,
       enabled: true,
       createdAt: now,
       updatedAt: now,
     });
     const rawBody = JSON.stringify({
-      object: "whatsapp_business_account",
-      entry: [
-        {
-          id: "waba-temporal",
-          changes: [
-            {
-              field: "messages",
-              value: {
-                messaging_product: "whatsapp",
-                metadata: { display_phone_number: "56911110000", phone_number_id: phoneId },
-                contacts: [{ profile: { name: names.whatsapp }, wa_id: "56933334444" }],
-                messages: [
-                  {
-                    from: "56933334444",
-                    id: `${PREFIX}-wamid`,
-                    timestamp: "1757260800",
-                    type: "text",
-                    text: { body: "hola" },
-                  },
-                ],
-              },
-            },
-          ],
-        },
-      ],
+      event: "messages.upsert",
+      instance: phoneId,
+      sender: "56911110000@s.whatsapp.net",
+      data: {
+        key: { remoteJid: "56933334444@s.whatsapp.net", fromMe: false, id: `${PREFIX}-wa-msg` },
+        pushName: names.whatsapp,
+        message: { conversation: "hola" },
+        messageTimestamp: 1757260800,
+      },
     });
     const messaging = await openGrowthMessagingStore(db);
-    const received = await receiveWhatsAppCloudWebhook(
+    const received = await receiveWhatsAppWebhook(
       {
         connections,
         personas,
@@ -562,9 +545,8 @@ async function main() {
         workflow,
         eventBus,
         funnels,
-        platformAppSecret: "secret-temporal",
       },
-      { rawBody, signatureHeader: signWhatsAppHubBody(rawBody, "secret-temporal") }
+      { rawBody, secretHeader: "secret-temporal" }
     );
     const whatsappId = received.ok ? received.processed[0]?.oportunidadId : undefined;
     if (!received.ok || !whatsappId) {

@@ -9,4 +9,5 @@ npm-debug.log*
 !.env.example
 *.md
 docs
+!docs/seguridad/csp-runtime-evidence.json
 .cursor

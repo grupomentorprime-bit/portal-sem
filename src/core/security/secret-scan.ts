@@ -9,7 +9,12 @@ const RULES: Array<{ id: string; pattern: RegExp }> = [
   { id: "github-token", pattern: /ghp_[A-Za-z0-9]{36}/ },
   { id: "slack-token", pattern: /xox[baprs]-[A-Za-z0-9-]{10,}/ },
   { id: "stripe-live", pattern: /sk_live_[0-9a-zA-Z]{10,}/ },
-  { id: "mongo-credential", pattern: /mongodb(?:\+srv)?:\/\/(?!user:pass@)[^/\s:]+:[^@\s]+@/ },
+  {
+    id: "mongo-credential",
+    // Ignora marcadores de ejemplo e interpolaciones: user:pass@, <clave>, ${SECRET}.
+    pattern:
+      /mongodb(?:\+srv)?:\/\/(?!user:pass@)[^/\s:]+:(?!(?:<[^<>@\s]+>|\$\{[^{}@\s]+\})@)[^@\s]+@/,
+  },
 ];
 
 /** Devuelve la regla y la línea. No devuelve el texto que coincidió. */

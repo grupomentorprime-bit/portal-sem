@@ -106,23 +106,6 @@ export function createMemoryGrowthMessagingStore(): GrowthMessagingStore & {
       return null;
     },
 
-    async findLatestInboundMessage({ tenantId, conversationId }) {
-      let latest: GrowthMessage | null = null;
-      for (const m of messages.values()) {
-        if (
-          m.tenantId !== tenantId ||
-          m.conversationId !== conversationId ||
-          m.direction !== "inbound"
-        ) {
-          continue;
-        }
-        if (!latest || m.occurredAt > latest.occurredAt) {
-          latest = m;
-        }
-      }
-      return latest ? structuredClone(latest) : null;
-    },
-
     async insertMessage(message) {
       if (message.externalMessageId) {
         for (const existing of messages.values()) {

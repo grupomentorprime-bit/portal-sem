@@ -1,5 +1,5 @@
 /**
- * OT-GROWTH-MESSAGING-002 — conexiones en memoria (tests).
+ * Conexiones WhatsApp en memoria (tests).
  */
 
 import type { GrowthWhatsAppConnectionStore } from "./connection-store";
@@ -10,35 +10,19 @@ export function createMemoryGrowthWhatsAppConnectionStore(): GrowthWhatsAppConne
 } {
   const connections = new Map<string, GrowthWhatsAppConnection>();
 
-  function byPhone(phoneNumberId: string): GrowthWhatsAppConnection[] {
-    return [...connections.values()].filter(
-      (c) => c.phoneNumberId === phoneNumberId
-    );
-  }
-
   return {
     connections,
 
-    async findByPhoneNumberId(phoneNumberId) {
-      const matches = byPhone(phoneNumberId);
-      if (matches.length === 0) return null;
-      return structuredClone(matches[0]);
-    },
-
-    async findEnabledByPhoneNumberId(phoneNumberId) {
-      const matches = byPhone(phoneNumberId).filter((c) => c.enabled);
+    async findByInstanceName(instanceName) {
+      const matches = [...connections.values()].filter(
+        (c) => c.instanceName === instanceName
+      );
       return matches.length === 1 ? structuredClone(matches[0]) : null;
     },
 
     async findByTenantId(tenantId) {
       const found = connections.get(tenantId);
       return found ? structuredClone(found) : null;
-    },
-
-    async listEnabled() {
-      return [...connections.values()]
-        .filter((c) => c.enabled)
-        .map((c) => structuredClone(c));
     },
 
     async upsert(connection) {

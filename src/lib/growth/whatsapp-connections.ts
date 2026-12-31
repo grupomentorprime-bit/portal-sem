@@ -1,6 +1,6 @@
 /**
- * OT-GROWTH-MESSAGING-002/003 — persistencia Mongo de conexiones WhatsApp.
- * Secretos cifrados (AES-256-GCM). Nunca en growth_space_config ni en el cliente.
+ * Persistencia Mongo de conexiones WhatsApp.
+ * El secreto del webhook se guarda cifrado (AES-256-GCM).
  */
 
 import "server-only";
@@ -18,77 +18,52 @@ import { getDatabase } from "@/lib/mongodb";
 interface GrowthWhatsAppConnectionDocument {
   _id: string;
   tenantId: string;
-  phoneNumberId: string;
-  wabaId?: string;
-  businessId?: string;
+  instanceName: string;
+  webhookSecretEncrypted: string;
   displayPhoneNumber?: string;
-  verifyTokenEncrypted: string;
-  appSecretEncrypted: string;
-  accessTokenEncrypted?: string;
-  connectionSource?: GrowthWhatsAppConnection["connectionSource"];
+  linked: boolean;
   enabled: boolean;
   createdAt: string;
   updatedAt: string;
 }
 
-function omitUndefined<T extends object>(doc: T): T {
-  const out = { ...doc } as T & Record<string, unknown>;
-  for (const key of Object.keys(out)) {
-    if (out[key] === undefined) delete out[key];
-  }
-  return out;
-}
+/** Ignora documentos heredados del proveedor anterior. */
+const CURRENT = { instanceName: { $type: "string" as const } };
 
 function toConnection(
   doc: GrowthWhatsAppConnectionDocument
 ): GrowthWhatsAppConnection {
-  const connection: GrowthWhatsAppConnection = {
+  return {
     _id: doc._id,
     tenantId: doc.tenantId,
-    phoneNumberId: doc.phoneNumberId,
-    verifyToken: decryptSecret(doc.verifyTokenEncrypted),
-    appSecret: decryptSecret(doc.appSecretEncrypted),
-    enabled: doc.enabled,
+    instanceName: doc.instanceName,
+    webhookSecret: decryptSecret(doc.webhookSecretEncrypted),
+    ...(doc.displayPhoneNumber
+      ? { displayPhoneNumber: doc.displayPhoneNumber }
+      : {}),
+    linked: Boolean(doc.linked),
+    enabled: Boolean(doc.enabled),
     createdAt: doc.createdAt,
     updatedAt: doc.updatedAt,
   };
-  if (doc.wabaId) connection.wabaId = doc.wabaId;
-  if (doc.businessId) connection.businessId = doc.businessId;
-  if (doc.displayPhoneNumber) {
-    connection.displayPhoneNumber = doc.displayPhoneNumber;
-  }
-  if (doc.accessTokenEncrypted) {
-    connection.accessToken = decryptSecret(doc.accessTokenEncrypted);
-  }
-  if (doc.connectionSource) connection.connectionSource = doc.connectionSource;
-  return connection;
 }
 
 function toDocument(
   connection: GrowthWhatsAppConnection
 ): GrowthWhatsAppConnectionDocument {
-  const doc: GrowthWhatsAppConnectionDocument = {
+  return {
     _id: connection._id,
     tenantId: connection.tenantId,
-    phoneNumberId: connection.phoneNumberId,
-    verifyTokenEncrypted: encryptSecret(connection.verifyToken),
-    appSecretEncrypted: encryptSecret(connection.appSecret),
+    instanceName: connection.instanceName,
+    webhookSecretEncrypted: encryptSecret(connection.webhookSecret),
+    ...(connection.displayPhoneNumber
+      ? { displayPhoneNumber: connection.displayPhoneNumber }
+      : {}),
+    linked: connection.linked,
     enabled: connection.enabled,
     createdAt: connection.createdAt,
     updatedAt: connection.updatedAt,
   };
-  if (connection.wabaId) doc.wabaId = connection.wabaId;
-  if (connection.businessId) doc.businessId = connection.businessId;
-  if (connection.displayPhoneNumber) {
-    doc.displayPhoneNumber = connection.displayPhoneNumber;
-  }
-  if (connection.accessToken?.trim()) {
-    doc.accessTokenEncrypted = encryptSecret(connection.accessToken);
-  }
-  if (connection.connectionSource) {
-    doc.connectionSource = connection.connectionSource;
-  }
-  return omitUndefined(doc);
 }
 
 export function createMongoGrowthWhatsAppConnectionStore(
@@ -99,35 +74,27 @@ export function createMongoGrowthWhatsAppConnectionStore(
   );
 
   return {
-    async findByPhoneNumberId(phoneNumberId) {
-      const doc = await col.findOne({ phoneNumberId });
-      return doc ? toConnection(doc) : null;
-    },
-
-    async findEnabledByPhoneNumberId(phoneNumberId) {
-      const docs = await col
-        .find({ phoneNumberId, enabled: true })
-        .limit(2)
-        .toArray();
-      if (docs.length !== 1) return null;
-      return toConnection(docs[0]);
+    async findByInstanceName(instanceName) {
+      const docs = await col.find({ instanceName }).limit(2).toArray();
+      return docs.length === 1 ? toConnection(docs[0]) : null;
     },
 
     async findByTenantId(tenantId) {
-      const doc = await col.findOne({ tenantId });
+      const doc = await col.findOne({ tenantId, ...CURRENT });
       return doc ? toConnection(doc) : null;
     },
 
-    async listEnabled() {
-      const docs = await col.find({ enabled: true }).toArray();
-      return docs.map(toConnection);
-    },
-
     async upsert(connection) {
-      const doc = toDocument(connection);
-      await col.replaceOne({ tenantId: connection.tenantId }, doc, {
-        upsert: true,
+      // Un documento heredado del mismo Espacio tiene otro _id.
+      await col.deleteOne({
+        tenantId: connection.tenantId,
+        instanceName: { $exists: false },
       });
+      await col.replaceOne(
+        { tenantId: connection.tenantId },
+        toDocument(connection),
+        { upsert: true }
+      );
       return connection;
     },
 

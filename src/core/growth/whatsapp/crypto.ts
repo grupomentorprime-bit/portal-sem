@@ -1,8 +1,10 @@
 /**
- * OT-GROWTH-MESSAGING-002 — firma X-Hub-Signature-256 y comparación constante.
+ * Secreto por instancia para autenticar los webhooks de Evolution API.
  */
 
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+
+export const WHATSAPP_WEBHOOK_SECRET_HEADER = "x-webhook-secret" as const;
 
 export function safeEqualString(left: string, right: string): boolean {
   const a = createHash("sha256").update(left, "utf8").digest();
@@ -10,28 +12,27 @@ export function safeEqualString(left: string, right: string): boolean {
   return timingSafeEqual(a, b);
 }
 
-/**
- * Meta envía `X-Hub-Signature-256: sha256=<hex>` sobre el body crudo.
- */
-export function verifyWhatsAppHubSignature(
-  rawBody: string,
-  signatureHeader: string | null | undefined,
-  appSecret: string
-): boolean {
-  const header = signatureHeader?.trim() ?? "";
-  const secret = appSecret.trim();
-  if (!header || !secret || !rawBody) return false;
-  if (!header.toLowerCase().startsWith("sha256=")) return false;
-
-  const expected =
-    "sha256=" +
-    createHmac("sha256", secret).update(rawBody, "utf8").digest("hex");
-  return safeEqualString(header, expected);
+export function createWhatsAppWebhookSecret(): string {
+  return randomBytes(32).toString("hex");
 }
 
-export function signWhatsAppHubBody(rawBody: string, appSecret: string): string {
-  return (
-    "sha256=" +
-    createHmac("sha256", appSecret).update(rawBody, "utf8").digest("hex")
-  );
+export function verifyWhatsAppWebhookSecret(
+  received: string | null | undefined,
+  expected: string
+): boolean {
+  const value = received?.trim() ?? "";
+  const secret = expected?.trim() ?? "";
+  if (!value || !secret) return false;
+  return safeEqualString(value, secret);
+}
+
+/** Nombre estable de instancia para un Espacio. */
+export function whatsAppInstanceNameForTenant(tenantId: string): string {
+  const slug = tenantId
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 32);
+  const digest = createHash("sha256").update(tenantId, "utf8").digest("hex").slice(0, 10);
+  return slug ? `wa-${slug}-${digest}` : `wa-${digest}`;
 }

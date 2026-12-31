@@ -8,7 +8,7 @@ import type { MigrationDefinition } from "@/core/migrations/types";
 export const migration019GrowthWhatsApp: MigrationDefinition = {
   id: "019-growth-whatsapp",
   description:
-    "Índices únicos de conexiones WhatsApp Cloud API (tenantId + phoneNumberId)",
+    "Índices únicos de conexiones WhatsApp (tenantId + instanceName)",
   modules: [],
 
   async run({ db, log }) {

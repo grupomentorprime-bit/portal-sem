@@ -31,6 +31,8 @@ describe("gate de CI preparado", () => {
     const dockerfile = readFileSync("Dockerfile", "utf8");
     assert.match(dockerfile, /run-mandatory-checks\.ts/);
     assert.match(dockerfile, /start-if-released\.mjs/);
+    const dockerignore = readFileSync(".dockerignore", "utf8");
+    assert.match(dockerignore, /^!docs\/seguridad\/csp-runtime-evidence\.json$/m);
     const success = releaseGateRecord("success");
     const failure = releaseGateRecord("failure");
     assert.equal(success.deployAllowedByThisRepo, true);
@@ -87,5 +89,13 @@ describe("gate de CI preparado", () => {
     const report = formatSecretFindings("fixture.txt", findings);
     assert.equal(report.includes(secret), false);
     assert.match(report, /fixture\.txt:1 aws-access-key/);
+  });
+
+  it("el escáner distingue una credencial de Mongo de un marcador", () => {
+    const scheme = "mongodb://";
+    assert.equal(scanTextForSecrets(`${scheme}app:real-secret@host/db`).length, 1);
+    assert.equal(scanTextForSecrets(`${scheme}app:<clave>@host/db`).length, 0);
+    assert.equal(scanTextForSecrets(`${scheme}app:\${SECRET}@host/db`).length, 0);
+    assert.equal(scanTextForSecrets(`${scheme}app:<clave>real@host/db`).length, 1);
   });
 });

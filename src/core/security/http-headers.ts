@@ -135,10 +135,6 @@ export function buildContentSecurityPolicy(
   const connectSrc = [
     "'self'",
     ...uniqueOrigins([keycloakOrigin]),
-    // Meta Embedded Signup / Facebook Login for Business (OT-GROWTH-WHATSAPP-META-001)
-    "https://graph.facebook.com",
-    "https://www.facebook.com",
-    "https://connect.facebook.net",
     ...(isDev ? ["ws:", "wss:"] : []),
   ];
   const formAction = [
@@ -159,16 +155,12 @@ export function buildContentSecurityPolicy(
     "https://www.google.com",
     "https://maps.google.com",
     "https://www.openstreetmap.org",
-    "https://www.facebook.com",
-    "https://web.facebook.com",
-    "https://staticxx.facebook.com",
   ];
 
   const nonce = options?.nonce?.trim();
   const scriptSrc = [
     "'self'",
     ...(nonce ? [`'nonce-${nonce}'`] : []),
-    "https://connect.facebook.net",
     ...(isDev ? ["'unsafe-inline'", "'unsafe-eval'"] : []),
   ];
 
